@@ -1,12 +1,13 @@
 # Supabase Postgres schema
 
-The editor, publisher, and assistant each need one shoot day at a time. Store its nested records as a validated JSONB document. Two tables cover that access pattern and preserve the published version while the author edits the next one.
+Each sheet belongs to one movie and represents one shoot day. Store its nested records as a validated JSONB document. Two tables cover that access pattern and preserve the published version while the author edits the next one.
 
 ## Tables
 
 | Table | Column | Type and constraints | Purpose |
 | --- | --- | --- | --- |
 | sheets | id | uuid primary key, randomly generated | Draft identifier |
+| sheets | movie_id | uuid, required, randomly generated on the first save | Groups days independently of film titles |
 | sheets | edit_key_hash | bytea, required | SHA-256 digest of a random 32-byte editor secret |
 | sheets | version | integer, required, starts at 1, positive | Guard against a stale save from another tab |
 | sheets | body | jsonb, required, must be an object | Validated shoot day |
@@ -17,7 +18,7 @@ The editor, publisher, and assistant each need one shoot day at a time. Store it
 | shares | public_body | jsonb, required, must be an object | Copy of shareable fields at publication |
 | shares | published_at | timestamptz, required, initially now() | Timestamp shown on the shared view |
 
-Index shares.sheet_id for cascading deletion. Both primary keys already support lookups. Use a private schema with a least-privilege server connection. Grant the API database role the necessary sheet CRUD and snapshot insert/read permissions. Keep these tables inaccessible to anonymous browser database clients.
+Index sheets(movie_id, updated_at desc) for movie libraries and assistant lookups. Derive the movie library from its sheets and deduplicate by item ID. A reused item is copied into the new day so earlier sheets remain intact. Index shares.sheet_id for cascading deletion. Both primary keys already support lookups. Use a private schema with a least-privilege server connection. Grant the API database role the necessary sheet CRUD and snapshot insert/read permissions. Keep these tables inaccessible to anonymous browser database clients.
 
 On save, match the sheet, edit-key digest, and expected version in the same update. Increment the version atomically. A stale authorized edit returns 409 and preserves the browser draft. Publish by inserting a snapshot of the exact expected version and verifying the edit key in one transaction. Share rows have no update endpoint.
 

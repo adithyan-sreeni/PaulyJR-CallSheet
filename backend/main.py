@@ -90,7 +90,7 @@ def draft(db, sheet_id, auth, lock=False):
     scheme, _, token = (auth or "").partition(" ")
     if scheme.lower() != "bearer" or not token:
         raise HTTPException(401, "Editor key required")
-    query = "select id, version, body from pjr.sheets where id=%s and edit_key_hash=%s"
+    query = "select id, movie_id, version, body from pjr.sheets where id=%s and edit_key_hash=%s"
     row = db.execute(
         query + (" for update" if lock else ""),
         (sheet_id, hashlib.sha256(token.encode()).digest()),
@@ -109,17 +109,38 @@ def expected(row, version):
 
 
 @app.post("/sheets", status_code=201)
-def create(body: Sheet):
+def create(
+    body: Sheet, from_sheet: UUID | None = None, authorization: str | None = Header(None)
+):
     token = secrets.token_urlsafe(32)
     with connect() as db:
+        # A sheet key proves access to the movie. Titles can collide across productions.
+        parent = draft(db, from_sheet, authorization) if from_sheet else None
+        if parent and parent["body"]["title"] != body.title:
+            raise HTTPException(422, "Use the movie's title for this shoot day.")
         row = db.execute(
-            "insert into pjr.sheets(edit_key_hash,body) values (%s,%s) returning id, version",
+            """insert into pjr.sheets(movie_id, edit_key_hash, body)
+               values (coalesce(%s, gen_random_uuid()), %s, %s)
+               returning id, movie_id, version""",
             (
+                parent["movie_id"] if parent else None,
                 hashlib.sha256(token.encode()).digest(),
                 Jsonb(body.model_dump(mode="json")),
             ),
         ).fetchone()
         return {**row, "edit_key": token}
+
+
+@app.get("/sheets/{sheet_id}/library")
+def library(sheet_id: UUID, authorization: str | None = Header(None)):
+    with connect() as db:
+        movie = draft(db, sheet_id, authorization)["movie_id"]
+        return db.execute(
+            """select id, body->'cast' as "cast", body->'locations' as locations,
+                      body->'contacts' as contacts
+               from pjr.sheets where movie_id=%s order by updated_at desc""",
+            (movie,),
+        ).fetchall()
 
 
 @app.get("/sheets/{sheet_id}")
@@ -131,9 +152,12 @@ def read(sheet_id: UUID, authorization: str | None = Header(None)):
 @app.put("/sheets/{sheet_id}")
 def update(sheet_id: UUID, change: Update, authorization: str | None = Header(None)):
     with connect() as db:
-        expected(draft(db, sheet_id, authorization, lock=True), change.version)
+        row = draft(db, sheet_id, authorization, lock=True)
+        expected(row, change.version)
+        if row["body"]["title"] != change.body.title:
+            raise HTTPException(422, "Use the movie's title for this shoot day.")
         return db.execute(
-            "update pjr.sheets set body=%s, version=version+1,updated_at=now() where id=%s returning id,version",
+            "update pjr.sheets set body=%s, version=version+1,updated_at=now() where id=%s returning id,movie_id,version",
             (Jsonb(change.body.model_dump(mode="json")), sheet_id),
         ).fetchone()
 
@@ -170,21 +194,27 @@ def shared(share_id: UUID):
 
 
 @app.post("/ask")
-async def editor_ask(q: EditorQuestion):
+async def editor_ask(q: EditorQuestion, authorization: str | None = Header(None)):
     require_key()
 
     def saved_sheets():
         with connect() as db:
+            movie = draft(db, q.anchor_id, authorization)["movie_id"]
             rows = db.execute(
-                "select id, version, body from pjr.sheets order by updated_at desc"
+                "select id, version, body from pjr.sheets where movie_id=%s order by updated_at desc",
+                (movie,),
             ).fetchall()
         return [
             (str(r["id"]), r["version"], r["body"])
             for r in rows
-            if not q.current or str(r["id"]) != q.saved_id
+            if not q.current or r["id"] != q.saved_id
         ]
 
-    sheets = await run_in_threadpool(saved_sheets) if q.scope == "all" else []
+    sheets = []
+    if q.scope == "movie":
+        if not q.anchor_id:
+            raise HTTPException(422, "Save a sheet in this movie first.")
+        sheets = await run_in_threadpool(saved_sheets)
     if q.current:
         sheets.insert(0, ("current", None, q.current.model_dump(mode="json")))
     elif q.scope == "current":

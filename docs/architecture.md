@@ -14,7 +14,7 @@ Use one repository with a Vite frontend and a Python API. React handles entry, s
 ## Data flow
 
 1. Editing immediately saves the working copy locally. Save to server creates or updates the working sheet. If saving fails, retain the local draft and show a retry action. Only mark the draft saved remotely after a successful response.
-2. FastAPI issues a random edit key when a sheet is created. The browser uses it as a bearer credential for that sheet. The server stores its hash. A sheet ID alone grants no draft access. If browser data is cleared, an unsigned-in editor can lose edit access.
+2. FastAPI issues a random edit key when a sheet is created. The browser uses it as a bearer credential for that sheet. It also grants access to the movie library, new shoot days, and movie-wide assistant searches. Editing another sheet requires its own key. The server stores its hash. A sheet ID alone grants no draft access. If browser data is cleared, an unsigned-in editor can lose edit access.
 3. Publish the saved version after a public preview. FastAPI builds an allowlisted snapshot and creates a fresh random share ID. Preview, public HTML, public PDF, and public AI use the same public fields. Previously shared links continue to show their original snapshots until the sheet is deleted.
 4. Derive the visible timeline from cast calls and schedule rows. Sort by local day offset and time, using a stable tie-break for simultaneous entries. Print the existing sheet with print CSS that hides controls. Use the forecast displayed at print time and include its timestamp.
 5. Use the selected map pin for directions and the shoot-date forecast in Asia/Kolkata.
@@ -23,16 +23,17 @@ Use one repository with a Vite frontend and a Python API. React handles entry, s
 
 | Route | Behavior |
 | --- | --- |
-| POST /sheets | Validate the draft and return its ID, version, and one-time edit key. |
+| POST /sheets | Start a movie or use `?from_sheet={id}` with that sheet’s key to add a day. Return the movie ID, sheet ID, version, and one-time edit key. |
+| GET /sheets/{id}/library | Check the sheet key and return cast, location and contact records for that movie, newest save first. |
 | GET, PUT, DELETE /sheets/{id} | Require that sheet’s edit key. PUT replaces the validated draft and checks the expected version. DELETE removes draft and snapshots. |
 | POST /sheets/{id}/shares | Require the edit key and expected version. Return the immutable snapshot URL. |
 | GET /shares/{share_id} | Return only that published document. Unknown or deleted links yield 404. |
-| POST /ask | Any editor visitor may search every server-saved sheet. The current draft replaces its saved copy for that request. The default current-sheet mode skips the database search. |
+| POST /ask | Movie scope requires an anchor sheet ID and its edit key. The server looks up the movie ID before querying its sheets. The current draft replaces its saved copy for that request. The default current-sheet mode skips the database search. |
 | POST /shares/{share_id}/ask | Load only the immutable public snapshot identified by the URL. |
 
 ## Assistant contract
 
-FastAPI selects the current draft, all eligible sheets, or the published snapshot before each run. The agent has seven read-only tools. It can combine their results across up to five turns and use earlier chat messages to resolve follow-up questions.
+FastAPI selects the current draft, the selected movie’s saved sheets, or the published snapshot before each run. The agent has seven read-only tools. It can combine their results across up to five turns and use earlier chat messages to resolve follow-up questions.
 
 | Tool | Available information |
 | --- | --- |

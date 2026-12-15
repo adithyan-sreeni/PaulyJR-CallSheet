@@ -1,6 +1,14 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, type Dispatch, type SetStateAction } from "react";
 import { createRoot } from "react-dom/client";
-import { BrowserRouter, Routes, Route, useParams } from "react-router-dom";
+import {
+  BrowserRouter,
+  Routes,
+  Route,
+  useNavigate,
+  useParams,
+  Link,
+  Navigate,
+} from "react-router-dom";
 import {
   Film,
   Plus,
@@ -14,36 +22,15 @@ import {
   ChevronLeft,
 } from "lucide-react";
 import logo from "../../assets/brand/originals/pauly-jr-pictures-logo-youtube.jpg";
-import { api, basics, fresh, id, type Sheet } from "./data";
+import { api, basics, dayLabel, type Sheet } from "./data";
 import { Editor, type Tab } from "./Editor";
 import { Assistant } from "./Assistant";
 import { SheetView } from "./SheetView";
+import { Movies } from "./Movies";
+import { load, newDraft, nextDay, type Book, type Draft } from "./movieBook";
 import "@fontsource/noto-sans-malayalam/400.css";
 import "./style.css";
 
-type Draft = {
-  localId: string;
-  body: Sheet;
-  id?: string;
-  edit_key?: string;
-  version?: number;
-  saved?: string;
-  share?: string;
-};
-type Book = { active: string; drafts: Draft[] };
-function newDraft(sample = false): Draft {
-  return { localId: id(), body: fresh(sample) };
-}
-function load(): Book {
-  try {
-    const b = JSON.parse(localStorage.getItem("pjr-sheets-v1") || "null");
-    if (b?.drafts?.some((d: Draft) => d.localId === b.active)) return b;
-  } catch {
-    /* Storage may be unavailable in private browsing. */
-  }
-  const d = newDraft(true);
-  return { active: d.localId, drafts: [d] };
-}
 function Header() {
   return (
     <header className="mast">
@@ -109,15 +96,10 @@ function Shared() {
 }
 
 function Workspace() {
+  const { movieId } = useParams();
+  const navigate = useNavigate();
   const [book, setBook] = useState<Book>(load),
-    [tab, edit] = useState<Tab | null>(null),
-    [preview, showPreview] = useState(false),
-    [busy, working] = useState(false),
-    [msg, status] = useState(""),
     [disk, setDisk] = useState(true);
-  const d = book.drafts.find((x) => x.localId === book.active)!,
-    s = d.body;
-  const dirty = d.saved !== JSON.stringify(s);
   useEffect(() => {
     try {
       localStorage.setItem("pjr-sheets-v1", JSON.stringify(book));
@@ -126,6 +108,58 @@ function Workspace() {
       setDisk(false);
     }
   }, [book]);
+  if (!movieId)
+    return (
+      <>
+        <Header />
+        {!disk && (
+          <p role="alert">
+            Browser storage is unavailable. Changes may be lost on refresh.
+          </p>
+        )}
+        <Movies
+          drafts={book.drafts}
+          create={(title, date) => {
+            const d = newDraft(title, date);
+            setBook({ active: d.localId, drafts: [...book.drafts, d] });
+            navigate("/movies/" + d.movie);
+          }}
+        />
+      </>
+    );
+  return (
+    <MovieWorkspace
+      key={movieId}
+      movieId={movieId}
+      book={book}
+      setBook={setBook}
+      disk={disk}
+    />
+  );
+}
+
+function MovieWorkspace({
+  movieId,
+  book,
+  setBook,
+  disk,
+}: {
+  movieId: string;
+  book: Book;
+  setBook: Dispatch<SetStateAction<Book>>;
+  disk: boolean;
+}) {
+  const [tab, edit] = useState<Tab | null>(null),
+    [preview, showPreview] = useState(false),
+    [busy, working] = useState(false),
+    [msg, status] = useState("");
+  const days = book.drafts.filter((d) => d.movie === movieId);
+  const d =
+    days.find((x) => x.localId === book.active) ?? days[days.length - 1];
+  if (!d) return <Navigate to="/" replace />;
+  const s = d.body;
+  const anchor = days.find((x) => x.id && x.edit_key);
+  const dirty = d.saved !== JSON.stringify(s);
   function patch(changes: Partial<Draft>) {
     setBook((b) => ({
       ...b,
@@ -152,6 +186,7 @@ function Workspace() {
     if (!s.locations.every((p) => p.name.trim()))
       throw Error("Enter a name for each location.");
     if (!dirty && d.id) return d;
+    const path = anchor ? "/sheets?from_sheet=" + anchor.id : "/sheets";
     const r = d.id
       ? await api(
           "/sheets/" + d.id,
@@ -159,7 +194,7 @@ function Workspace() {
           { version: d.version, body: s },
           d.edit_key,
         )
-      : await api("/sheets", "POST", s);
+      : await api(path, "POST", s, anchor?.edit_key);
     const next = { ...d, ...r, saved: JSON.stringify(s), share: undefined };
     patch(next);
     return next;
@@ -176,11 +211,20 @@ function Workspace() {
     status("Read-only link ready.");
   }
   async function remove() {
-    if (!confirm("Delete this sheet and all its published links?")) return;
+    if (
+      !confirm(
+        days.length === 1
+          ? "Delete this movie’s last sheet and its published links? This will also remove the movie."
+          : "Delete this sheet and all its published links?",
+      )
+    )
+      return;
     if (d.id) await api("/sheets/" + d.id, "DELETE", undefined, d.edit_key);
-    const drafts = book.drafts.filter((v) => v !== d);
-    if (!drafts.length) drafts.push(newDraft());
-    setBook({ drafts, active: drafts[0].localId });
+    const next = days.filter((x) => x !== d).at(-1);
+    setBook((b) => ({
+      drafts: b.drafts.filter((v) => v.localId !== d.localId),
+      active: next?.localId || "",
+    }));
     status("Sheet deleted.");
   }
   const message = encodeURIComponent(
@@ -192,19 +236,24 @@ function Workspace() {
       <main>
         <div className="tools noprint">
           <div className="library">
-            <Film size={18} />
+            <Link to="/" className="movies-back">
+              <ChevronLeft /> Movies
+            </Link>
             <select
               disabled={busy || preview}
               aria-label="Reopen sheet"
-              value={book.active}
+              value={d.localId}
               onChange={(e) => {
                 setBook({ ...book, active: e.target.value });
                 status("");
               }}
             >
-              {book.drafts.map((x) => (
+              {days.map((x, i) => (
                 <option key={x.localId} value={x.localId}>
-                  {x.body.title || "Untitled shoot"}
+                  {i + 1} ·{" "}
+                  {x.body.shoot_date
+                    ? dayLabel(x.body.shoot_date)
+                    : "Date pending"}
                 </option>
               ))}
             </select>
@@ -214,7 +263,7 @@ function Workspace() {
               <button
                 disabled={busy}
                 onClick={() => {
-                  const x = newDraft();
+                  const x = newDraft(s.title, nextDay(days), d.movie);
                   setBook({ active: x.localId, drafts: [...book.drafts, x] });
                   edit("Locations");
                   status("");
@@ -399,7 +448,7 @@ function Workspace() {
           </div>
         )}
         <div hidden={preview || !!tab}>
-          <Assistant key={d.localId} sheet={s} savedId={d.id} />
+          <Assistant key={d.localId} sheet={s} savedId={d.id} anchor={anchor} />
         </div>
       </main>
       {tab && (
@@ -407,6 +456,9 @@ function Workspace() {
           <Editor
             s={s}
             initial={tab}
+            anchor={anchor}
+            siblings={days.filter((x) => x !== d)}
+            savedId={d.id}
             set={(body) => {
               patch({ body });
               status("");
@@ -423,6 +475,7 @@ createRoot(document.getElementById("root")!).render(
   <BrowserRouter>
     <Routes>
       <Route path="/" element={<Workspace />} />
+      <Route path="/movies/:movieId" element={<Workspace />} />
       <Route path="/s/:slug" element={<Shared />} />
       <Route
         path="*"

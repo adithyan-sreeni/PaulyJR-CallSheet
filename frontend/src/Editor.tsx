@@ -1,9 +1,11 @@
 import { useState, useRef, useEffect, type ReactNode } from "react";
 import { useForm } from "react-hook-form";
+import { libraryFor, type Draft, type Library } from "./movieBook";
 import { LocationPicker } from "./LocationPicker";
 import { Plus, Trash2, X } from "lucide-react";
 import {
   actor,
+  api,
   event,
   place,
   id,
@@ -74,12 +76,74 @@ export function Editor({
   set,
   close,
   initial,
+  anchor,
+  siblings,
+  savedId,
 }: {
+  anchor?: Draft;
+  siblings: Draft[];
+  savedId?: string;
   s: Sheet;
   set: (v: Sheet) => void;
   close: () => void;
   initial: Tab;
 }) {
+  // Sibling sheets are fixed while this modal is open. Build the library once per opening.
+  const [local] = useState(() => siblings.slice().reverse());
+  const [library, setLibrary] = useState(() =>
+    libraryFor(local.map((d) => d.body)),
+  );
+  const [offline, setOffline] = useState(false);
+  useEffect(() => {
+    if (!anchor?.id) return;
+    let live = true;
+    api("/sheets/" + anchor.id + "/library", "GET", undefined, anchor.edit_key)
+      .then((rows: (Library & { id: string })[]) => {
+        if (!live) return;
+        const pending = local.filter((d) => d.saved !== JSON.stringify(d.body));
+        setLibrary(
+          libraryFor([
+            ...pending.map((d) => d.body),
+            ...rows.filter(
+              (row) =>
+                row.id !== savedId && !pending.some((d) => d.id === row.id),
+            ),
+          ]),
+        );
+      })
+      .catch(() => live && setOffline(true));
+    return () => {
+      live = false;
+    };
+  }, [anchor?.id, anchor?.edit_key, savedId, local]);
+  function reuse<K extends keyof Library>(
+    key: K,
+    label: string,
+    addItem: (item: Library[K][number]) => void,
+  ) {
+    const items = library[key].filter(
+      (item) => !s[key].some((x) => x.id === item.id),
+    );
+    if (!items.length) return null;
+    const options: [string, string][] = items.map((item) => {
+      const detail =
+        "character" in item
+          ? item.character
+          : "role" in item
+            ? item.role
+            : item.address;
+      return [item.id, [item.name, detail].filter(Boolean).join(" · ")];
+    });
+    options.unshift(["", "Select from this movie…"]);
+    return (
+      <div className="reuse">
+        {choose(label, "", options, (value) => {
+          const item = items.find((x) => x.id === value);
+          if (item) addItem(item as Library[K][number]);
+        })}
+      </div>
+    );
+  }
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     dialog.current?.showModal();
@@ -87,7 +151,6 @@ export function Editor({
   const [tab, select] = useState<Tab>(initial);
   const { register } = useForm({
     defaultValues: {
-      title: s.title,
       shoot_date: s.shoot_date,
       general_call: s.general_call,
     },
@@ -163,15 +226,17 @@ export function Editor({
         ))}
       </nav>
       <section key={tab} className="form-body">
+        {offline && (
+          <small role="status">
+            Movie library offline. Showing entries available on this device.
+          </small>
+        )}
         {tab === "Shoot day" && (
           <div className="fields">
-            {(["title", "shoot_date", "general_call"] as const).map((k, i) => (
-              <Field
-                key={k}
-                name={["Film title", "Shoot date", "General call"][i]}
-              >
+            {(["shoot_date", "general_call"] as const).map((k, i) => (
+              <Field key={k} name={["Shoot date", "General call"][i]}>
                 <input
-                  type={["text", "date", "time"][i]}
+                  type={["date", "time"][i]}
                   {...register(k, { onChange: (e) => upd(k, e.target.value) })}
                 />
               </Field>
@@ -308,6 +373,12 @@ export function Editor({
         )}
         {tab === "Cast" && (
           <>
+            {reuse("cast", "Add from movie cast", (a) =>
+              upd("cast", [
+                ...s.cast,
+                { ...a, time: s.general_call || "06:00", day_offset: 0 },
+              ]),
+            )}
             {s.cast.map((a, i) => (
               <article key={a.id}>
                 <header>
@@ -359,6 +430,31 @@ export function Editor({
         )}
         {tab === "Locations" && (
           <>
+            {reuse("locations", "Add from movie locations", (p) => {
+              const location = { ...p, contact_id: "", emergency_id: "" };
+              const blank = s.locations.find(
+                (x) =>
+                  !x.name &&
+                  !x.address &&
+                  !x.landmark &&
+                  !x.reporting &&
+                  !x.map_url &&
+                  x.lat == null,
+              );
+              if (!blank) return upd("locations", [...s.locations, location]);
+              // Replace the empty starter row and keep any scenes already assigned to it.
+              set({
+                ...s,
+                locations: s.locations.map((x) => (x === blank ? location : x)),
+                primary_location_id:
+                  blank.id === s.primary_location_id
+                    ? p.id
+                    : s.primary_location_id,
+                schedule: s.schedule.map((e) =>
+                  e.location_id === blank.id ? { ...e, location_id: p.id } : e,
+                ),
+              });
+            })}
             {s.locations.map((p, i) => (
               <article key={p.id}>
                 <header>
@@ -416,6 +512,9 @@ export function Editor({
         )}
         {tab === "Contacts" && (
           <>
+            {reuse("contacts", "Add from movie contacts", (c) =>
+              upd("contacts", [...s.contacts, { ...c }]),
+            )}
             {s.contacts.map((c, i) => (
               <article key={c.id}>
                 <header>

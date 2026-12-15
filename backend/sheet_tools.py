@@ -160,18 +160,18 @@ class SheetTools:
                 if len(results) == 12:
                     return {
                         "results": results,
-                        "more": "Narrow by date, film or search term.",
+                        "more": "Narrow by shoot date or search term.",
                     }
                 results.append(self._cite(record, entry))
         if results:
             return results
         return {
-            "message": "No matches. Check these labels and retry or ask for clarification.",
+            "message": "No matches. Remove optional filters or try one of the available labels.",
             "available": alternatives,
         }
 
     def get_sheet_details(self, film: str = "", shoot_date: str = ""):
-        """Read film titles, shoot dates, general crew call times and primary reporting locations."""
+        """Read the selected movie’s shoot dates, title, general call times and primary reporting locations."""
 
         def entries(sheet):
             primary = venue(sheet).get("name") or "pending"
@@ -187,7 +187,7 @@ class SheetTools:
         return self._find(entries, "", film, shoot_date)
 
     def get_schedule(self, query: str = "", film: str = "", shoot_date: str = ""):
-        """Find event times, assigned cast and venues by scene, actor, character, place or activity. Empty query lists the timeline including meals, breaks, moves and wrap."""
+        """Find events, cast and venues by scene, actor, character, place or activity. Leave shoot_date empty to search all available days. Empty query includes meals, breaks, moves and wrap."""
 
         def entries(sheet):
             for event in timeline(sheet):

@@ -1,6 +1,6 @@
 # Pauly Jr. Pictures · Call sheets
 
-Phase 1 of the interview app. Open the fictional Kerala shoot, edit the cast and schedule, then choose **Share sheet → Create share link**. Draft edits survive a refresh. Published links open the saved public version without an account. **Print / PDF** uses the browser print dialog.
+Open **Movies** and select the fictional Kerala shoot, edit the cast and schedule, then choose **Share sheet → Create share link**. Draft edits survive a refresh. Published links open the saved public version without an account. **Print / PDF** uses the browser print dialog.
 
 ## Run locally
 
@@ -26,7 +26,15 @@ npm ci --prefix frontend
 npm --prefix frontend run dev -- --port 5174
 ```
 
-Open http://localhost:5174. Vite proxies API requests to port 8000. Compose applies the SQL migration when it initializes its data volume. The local database password in these commands is for the loopback development service.
+Open http://localhost:5174. Vite proxies API requests to port 8000. Compose applies all SQL migrations when it initializes its data volume. For an existing Phase 1 volume, apply the movie migration once with `docker compose exec -T db psql -U postgres -v ON_ERROR_STOP=1 < supabase/migrations/20261215020100_movie_groups.sql`. The local database password in these commands is for the loopback development service.
+
+## Movies and shoot days
+
+Choose **New movie** and enter a title and first shoot date. Use **New sheet** inside the movie to start another day. It defaults to the day after the latest shoot date. In Locations, Cast and Contacts, select entries from the movie or add new ones. Each day keeps its own call times, assignments, scripts and schedule. The library combines entries from the movie’s remaining sheets, including unsaved drafts on this device.
+
+The dashboard lists projects held by this browser. The browser stores the edit keys. Clearing site data loses access to the drafts. The last sheet’s deletion removes the movie from the dashboard. Existing sheets each start as a separate production to avoid combining unrelated work with matching titles.
+
+Run the integration checks against the migrated Docker database with `TEST_DATABASE_URL=postgresql://postgres:local-dev-only@127.0.0.1:55432/postgres backend/.venv/bin/python -m unittest backend.test_movies`. They roll back their changes and mock the model call.
 
 ## Google Maps picker
 
@@ -37,7 +45,7 @@ Copy `frontend/.env.example` to `frontend/.env.local`, set `VITE_GOOGLE_MAPS_API
 - **Save to server** writes to `pjr.sheets` in the database selected by the backend’s `DATABASE_URL`. This workspace points to the Mumbai project in PaulyJR. The Docker-only command above points to the local `pjr-data` volume. Publishing writes a read-only snapshot to `pjr.shares`.
 - The editor keeps its secret and local drafts in this browser. Saving to the server checks the expected version. Reopening the server copy lets the editor resolve conflicting changes.
 - Each publication inserts a new immutable snapshot. The recipient view contains designated production contacts and only the scripts explicitly approved for sharing. Anyone with the URL can open it. Deleting the draft invalidates its links.
-- For hosted Supabase, run the migration in `supabase/migrations` with a migration role. Give a dedicated login membership in the created `pjr_api` role. Set the backend's `DATABASE_URL` to that login’s Postgres connection URI with TLS. Keep the `pjr` schema private.
+- For hosted Supabase, run the migrations in `supabase/migrations` with a migration role. Give a dedicated login membership in the created `pjr_api` role. Set the backend's `DATABASE_URL` to that login’s Postgres connection URI with TLS. Keep the `pjr` schema private.
 - For Render, install `backend/requirements.txt` and run `uvicorn backend.main:app --host 0.0.0.0 --port "$PORT"` from the repo root. Set `FRONTEND_ORIGIN` to the deployed frontend origin.
 - For Vercel, build the Vite project in `frontend` with access to the repository's shared brand assets. Set `VITE_API_URL` to the backend HTTPS origin before building. Rewrites for direct shared links are in `frontend/vercel.json`.
 - Weather uses Open-Meteo for the selected coordinates/date. If the forecast is unavailable, the timeline remains usable.
@@ -50,4 +58,4 @@ Implementation assistance: Codex wrote the Phase 1 implementation and exercised 
 
 Set `OPENAI_API_KEY` in the backend environment and restart FastAPI. The optional `OPENAI_MODEL` defaults to `gpt-4.1-mini`. The Vercel frontend uses `VITE_API_URL` for the FastAPI HTTPS origin. Keep the OpenAI key on the backend.
 
-**This sheet only** is the default. Turn it off to search the open draft and all server-saved sheets, including unpublished scenes. On a shared URL the assistant reads only that published snapshot. The shared URL bounds the shared assistant; visitors can independently open the public editor. Cast phone and email are excluded from lookup results. The open chat keeps the transcript in browser memory and sends up to eight recent exchanges for context. Reloading the page clears it.
+**This sheet only** is the default. Turn it off to search the open draft and saved sheets in the same movie, including unpublished scenes. Each scope keeps its own in-memory conversation. On a shared URL the assistant reads only that published snapshot. The shared URL bounds the shared assistant; visitors can independently open the public editor. Cast phone and email are excluded from lookup results. The open chat keeps the transcript in browser memory and sends up to eight recent exchanges for context. Reloading the page clears it.

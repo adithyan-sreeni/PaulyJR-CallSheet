@@ -11,20 +11,23 @@ type Source = {
   text: string;
 };
 type Reply = { answer: string; sources: Source[] };
-type Exchange = Reply & { question: string };
+type Exchange = Reply & { question: string; current: boolean };
 
 export function Assistant({
   sheet,
   savedId,
+  anchor,
   share,
 }: {
   sheet: Sheet;
   savedId?: string;
+  anchor?: { id?: string; edit_key?: string };
   share?: string;
 }) {
   const [current, setCurrent] = useState(true);
   const [question, setQuestion] = useState("");
-  const [history, setHistory] = useState<Exchange[]>([]);
+  const [turns, setTurns] = useState<Exchange[]>([]);
+  const history = turns.filter((turn) => turn.current === current);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const transcript = useRef<HTMLDivElement>(null);
@@ -32,7 +35,7 @@ export function Assistant({
   useEffect(() => {
     const log = transcript.current;
     if (log) log.scrollTop = log.scrollHeight;
-  }, [history]);
+  }, [turns, current]);
 
   async function ask(event: FormEvent) {
     event.preventDefault();
@@ -52,18 +55,24 @@ export function Assistant({
     try {
       const result = share
         ? await api("/shares/" + share + "/ask", "POST", input)
-        : await api("/ask", "POST", {
-            ...input,
-            scope: current ? "current" : "all",
-            saved_id: savedId,
-            current: {
-              ...sheet,
-              cast: sheet.cast.map(({ phone, email, ...actor }) => actor),
+        : await api(
+            "/ask",
+            "POST",
+            {
+              ...input,
+              scope: current || !anchor ? "current" : "movie",
+              anchor_id: current ? undefined : anchor?.id,
+              saved_id: savedId,
+              current: {
+                ...sheet,
+                cast: sheet.cast.map(({ phone, email, ...actor }) => actor),
+              },
             },
-          });
-      setHistory((turns) => [
+            current ? undefined : anchor?.edit_key,
+          );
+      setTurns((turns) => [
         ...turns,
-        { question: input.question, ...result },
+        { question: input.question, current, ...result },
       ]);
       setQuestion("");
     } catch (e) {
@@ -98,7 +107,11 @@ export function Assistant({
         </label>
       )}
       {!share && !current && (
-        <small>Searching this draft and all saved sheets</small>
+        <small>
+          {anchor
+            ? "Searching this draft and saved sheets for " + sheet.title
+            : "Only this draft is available. Save a sheet to search across shoot days."}
+        </small>
       )}
       {history.length > 0 && (
         <div
