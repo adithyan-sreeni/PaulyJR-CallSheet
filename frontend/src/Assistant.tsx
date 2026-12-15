@@ -44,7 +44,9 @@ export function Assistant({
       history: history.slice(-8).map(({ question, answer, sources }) => ({
         question,
         answer: answer.slice(0, 2400),
-        source_labels: sources.slice(0, 5).map((source) => source.label),
+        source_labels: sources
+          .slice(0, 5)
+          .map((source) => source.label.slice(0, 200)),
       })),
     };
     try {
@@ -109,8 +111,8 @@ export function Assistant({
             <article key={index}>
               <p className="assistant-question">{turn.question}</p>
               <p>{turn.answer}</p>
-              {turn.sources.map((source) => (
-                <details key={source.sheet + source.anchor}>
+              {turn.sources.map((source, sourceIndex) => (
+                <details key={sourceIndex}>
                   <summary>
                     {source.title} · {source.date} · {source.label}
                     {source.version && " · v" + source.version}

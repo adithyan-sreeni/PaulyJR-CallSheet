@@ -118,6 +118,22 @@ export function SheetView({
 }) {
   const [filter, setFilter] = useState("All"),
     [locId, location] = useState("");
+  useEffect(() => {
+    // A citation can point to a location or timeline row hidden by the current filter.
+    function revealSource() {
+      const anchor = window.location.hash.slice(1);
+      if (anchor.startsWith("location-"))
+        location(anchor.slice("location-".length));
+      else if (anchor.startsWith("event-") || anchor.startsWith("cast-"))
+        setFilter("All");
+      else return;
+      requestAnimationFrame(() =>
+        document.getElementById(anchor)?.scrollIntoView(),
+      );
+    }
+    window.addEventListener("hashchange", revealSource);
+    return () => window.removeEventListener("hashchange", revealSource);
+  }, []);
   const primary =
     s.locations.find((l) => l.id === s.primary_location_id) || s.locations[0];
   const p = s.locations.find((l) => l.id === locId) || primary;
@@ -162,7 +178,7 @@ export function SheetView({
   );
   return (
     <>
-      <div className="summary">
+      <div className="summary" id="sheet-summary">
         <div>
           <span className="meta">
             <CalendarDays />
@@ -295,6 +311,7 @@ export function SheetView({
             {s.locations.map((l) => (
               <div
                 key={l.id}
+                id={"location-" + l.id}
                 className={"brief " + (p.id !== l.id ? "filtered" : "")}
               >
                 <h3>{l.name || "Location pending"}</h3>

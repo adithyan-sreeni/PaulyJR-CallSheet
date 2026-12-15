@@ -189,7 +189,7 @@ async def editor_ask(q: EditorQuestion):
         sheets.insert(0, ("current", None, q.current.model_dump(mode="json")))
     elif q.scope == "current":
         raise HTTPException(
-            422, "Complete the current sheet’s required fields before asking about it."
+            422, "The assistant couldn’t read this draft. Reopen the sheet and try again."
         )
     return await answer(q, sheets)
 

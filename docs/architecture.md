@@ -32,7 +32,17 @@ Use one repository with a Vite frontend and a Python API. React handles entry, s
 
 ## Assistant contract
 
-Bind the resolved sheets to one read-only search tool with five lookup modes: actor-day, scene script, scene location, production responsibility, and schedule entries such as meals and breaks. The Agents SDK can call the tool again within the five-turn limit when the first lookup needs more context. The agent can combine actor-day and script results to answer “What lines does Nivin have today?” Return the stored excerpt verbatim with the scene anchor. If the excerpt has multiple speakers, show it as scene text rather than attributing all lines to one actor.
+FastAPI selects the current draft, all eligible sheets, or the published snapshot before each run. The agent has seven read-only tools. It can combine their results across up to five turns and use earlier chat messages to resolve follow-up questions.
+
+| Tool | Available information |
+| --- | --- |
+| `get_sheet_details` | Film, date, general call and primary venue |
+| `get_schedule` | Chronological events, assigned cast, locations and overnight times |
+| `get_cast` | Actor names, characters, call times and assigned scenes |
+| `get_contacts` | Production roles and listed contact numbers |
+| `get_locations` | Venue names, addresses, landmarks and reporting instructions |
+| `get_script` | Available scene text, subject to the selected sheet's visibility |
+| `get_weather` | Open-Meteo daily forecast for one matching venue pin and shoot date |
 
 Each result includes stable entry IDs. Build clickable sources in application code from those IDs and display the sheet date/version. Ask for clarification on duplicate names. If a scene, script, location, or owner is missing, say so. A shared view only supplies its own snapshot to the tools, even if the prompt asks about other sheets or private contact details.
 

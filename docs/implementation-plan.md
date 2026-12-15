@@ -14,8 +14,8 @@ Read [finalized features](features.md), [architecture](architecture.md), and [da
 
 ## Phase 2 · Read-only AI assistant
 
-1. Implement the four sheet lookup functions from the architecture guide. They should work as ordinary Python functions with a sample document before introducing a model.
-2. Register the functions with one OpenAI Agents SDK agent. Resolve its input document from the editor credential or share link on the server. Add limits and a graceful unavailable state.
+1. Implement the seven read-only tools from the architecture guide. They should work as ordinary Python functions with a sample document before introducing a model.
+2. Register the functions with one OpenAI Agents SDK agent. Resolve the current draft, all server-saved sheets, or the specific public snapshot according to the requested scope. Add limits and a graceful unavailable state.
 3. Add the bottom question bar and clickable sources. Start the demo with “Which scenes is Nivin shooting today?” and “Show the script for scene 12A.” Allow a follow-up within the same sheet. Reset context when the sheet or version changes.
 
 **Done when** the assistant returns the correct actor call, scene, physical location, or contact with a working source link. It distinguishes absent data and ambiguous names, quotes supplied script text accurately, and respects each snapshot’s visibility. The sheet still opens and prints if the model is unavailable.
