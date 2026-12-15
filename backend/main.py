@@ -1,0 +1,157 @@
+import hashlib
+import os
+import secrets
+from collections import deque
+from threading import Lock
+from time import monotonic
+from uuid import UUID
+
+import psycopg
+from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
+from pydantic import BaseModel, Field
+
+from .models import Sheet
+
+app = FastAPI(title="Pauly JR call sheets")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=os.getenv("FRONTEND_ORIGIN", "http://localhost:5173").split(","),
+    allow_methods=["GET", "POST", "PUT", "DELETE"],
+    allow_headers=["Authorization", "Content-Type"],
+)
+requests_by_ip = {}
+limit_lock = Lock()
+
+
+@app.middleware("http")
+async def limits(request: Request, next_handler):
+    if request.method in {"PUT", "POST"}:
+        ip = request.client.host if request.client else "unknown"
+        now = monotonic()
+        with limit_lock:
+            if len(requests_by_ip) >= 1024:
+                for key in list(requests_by_ip):
+                    if requests_by_ip[key][-1] < now - 60:
+                        del requests_by_ip[key]
+            if ip not in requests_by_ip and len(requests_by_ip) >= 1024:
+                return JSONResponse({"detail": "Server busy"}, 429)
+            times = requests_by_ip.setdefault(ip, deque())
+            while times and times[0] < now - 60:
+                times.popleft()
+            if len(times) >= 60:
+                return JSONResponse({"detail": "Try again in a minute"}, 429)
+            times.append(now)
+        buf = bytearray()
+        async for chunk in request.stream():
+            if len(buf) + len(chunk) > 512_000:
+                return JSONResponse({"detail": "Sheet exceeds 500 KB"}, 413)
+            buf.extend(chunk)
+        # Replay the bounded body for FastAPI's normal validation.
+        request._body = bytes(buf)
+    response = await next_handler(request)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+def connect():
+    return psycopg.connect(
+        os.environ["DATABASE_URL"],
+        row_factory=dict_row,
+        prepare_threshold=None,
+        connect_timeout=5,
+    )
+
+
+class Version(BaseModel):
+    version: int = Field(ge=1)
+
+
+class Update(Version):
+    body: Sheet
+
+
+def draft(db, sheet_id, auth, lock=False):
+    scheme, _, token = (auth or "").partition(" ")
+    if scheme.lower() != "bearer" or not token:
+        raise HTTPException(401, "Editor key required")
+    query = "select id, version, body from pjr.sheets where id=%s and edit_key_hash=%s"
+    row = db.execute(
+        query + (" for update" if lock else ""),
+        (sheet_id, hashlib.sha256(token.encode()).digest()),
+    ).fetchone()
+    if not row:
+        raise HTTPException(404, "Sheet unavailable")
+    return row
+
+
+def expected(row, version):
+    if row["version"] != version:
+        raise HTTPException(
+            409,
+            "Another tab saved a newer version. Your local draft is kept. Reopen the server copy to continue.",
+        )
+
+
+@app.post("/sheets", status_code=201)
+def create(body: Sheet):
+    token = secrets.token_urlsafe(32)
+    with connect() as db:
+        row = db.execute(
+            "insert into pjr.sheets(edit_key_hash,body) values (%s,%s) returning id, version",
+            (
+                hashlib.sha256(token.encode()).digest(),
+                Jsonb(body.model_dump(mode="json")),
+            ),
+        ).fetchone()
+        return {**row, "edit_key": token}
+
+
+@app.get("/sheets/{sheet_id}")
+def read(sheet_id: UUID, authorization: str | None = Header(None)):
+    with connect() as db:
+        return draft(db, sheet_id, authorization)
+
+
+@app.put("/sheets/{sheet_id}")
+def update(sheet_id: UUID, change: Update, authorization: str | None = Header(None)):
+    with connect() as db:
+        expected(draft(db, sheet_id, authorization, lock=True), change.version)
+        return db.execute(
+            "update pjr.sheets set body=%s, version=version+1,updated_at=now() where id=%s returning id,version",
+            (Jsonb(change.body.model_dump(mode="json")), sheet_id),
+        ).fetchone()
+
+
+@app.delete("/sheets/{sheet_id}", status_code=204)
+def delete(sheet_id: UUID, authorization: str | None = Header(None)):
+    with connect() as db:
+        draft(db, sheet_id, authorization, lock=True)
+        db.execute("delete from pjr.sheets where id=%s", (sheet_id,))
+
+
+@app.post("/sheets/{sheet_id}/shares", status_code=201)
+def publish(sheet_id: UUID, change: Version, authorization: str | None = Header(None)):
+    with connect() as db:
+        row = draft(db, sheet_id, authorization, lock=True)
+        expected(row, change.version)
+        public = Sheet.model_validate(row["body"]).public()
+        return db.execute(
+            "insert into pjr.shares(sheet_id,sheet_version,public_body) values(%s,%s,%s) returning share_id,sheet_version,published_at",
+            (sheet_id, row["version"], Jsonb(public)),
+        ).fetchone()
+
+
+@app.get("/shares/{share_id}")
+def shared(share_id: UUID):
+    with connect() as db:
+        row = db.execute(
+            "select public_body as body,sheet_version,published_at from pjr.shares where share_id=%s",
+            (share_id,),
+        ).fetchone()
+        if not row:
+            raise HTTPException(404, "This shared sheet is unavailable.")
+        return row

@@ -1,0 +1,32 @@
+[
+  {
+    "file": "assets/brand/originals/pauly-jr-pictures-logo-youtube.jpg",
+    "source_page": "https://www.youtube.com/channel/UCpYD3UJ6dedGW5n_3FZjA_g",
+    "download_url": "https://yt3.googleusercontent.com/fPu_PsWhzE28jHvAf1WQGaAkw_fS4MQDLqkS4TLdz5XC_we5OLJqv6miDOfKhr0gNJXj702D0Q=s900-c-k-c0x00ffffff-no-rj",
+    "description": "Channel profile logo",
+    "content_type": "image/jpeg",
+    "bytes": 69346,
+    "sha256": "49c5303a11a29b72d634e8e6e8b523df39acb899dcd144b497362c9a7e303fee",
+    "downloaded_on": "2026-12-15"
+  },
+  {
+    "file": "assets/brand/originals/pauly-jr-pictures-banner-youtube.jpg",
+    "source_page": "https://www.youtube.com/channel/UCpYD3UJ6dedGW5n_3FZjA_g",
+    "download_url": "https://yt3.googleusercontent.com/8z6jSmZjW9TVU-vkZ4xD5qxmzzJ7pTzF2Q9_M9-ggada7X-I1NZnCYJBuo7afv-UbQ-UcsN4wOY=w2560-fcrop64=1,00005a57ffffa5a8-k-c0xffffffff-no-nd-rj",
+    "description": "Channel banner; may be campaign-specific",
+    "content_type": "image/jpeg",
+    "bytes": 58745,
+    "sha256": "47b504a86c7ae813bc69f91bcfc56ef58c76b64e2c77be31a9896fc5c5ad4e53",
+    "downloaded_on": "2026-12-15"
+  },
+  {
+    "file": "assets/brand/originals/pauly-jr-pictures-cover-linkedin.jpg",
+    "source_page": "https://www.linkedin.com/company/paulyjrpictures",
+    "download_url": "https://media.licdn.com/dms/image/v2/D563DAQErerU-b4xM1A/image-scale_191_1128/B56ZYfFi0OGUAc-/0/1744278269682/pauly_junior_pictures_cover?e=2147483647&t=VUPoUY1ubesKMcXoU375jiNDgGuzzIWzf2haQ-OThb8&v=beta",
+    "description": "Company cover reference",
+    "content_type": "image/jpeg",
+    "bytes": 10273,
+    "sha256": "c3e2238b5e79a944d1768106c67e67e857f2e9227bee6bd938d4b64065a6fde6",
+    "downloaded_on": "2026-12-15"
+  }
+]

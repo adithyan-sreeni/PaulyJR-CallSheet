@@ -1,0 +1,11 @@
+services:
+  db:
+    image: postgres:17-alpine
+    ports: ["127.0.0.1:55432:5432"]
+    environment:
+      POSTGRES_PASSWORD: local-dev-only
+    volumes:
+      - pjr-data:/var/lib/postgresql/data
+      - ./supabase/migrations:/docker-entrypoint-initdb.d:ro
+volumes:
+  pjr-data:
