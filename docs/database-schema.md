@@ -26,11 +26,10 @@ On save, match the sheet, edit-key digest, and expected version in the same upda
 | Field | Shape and rules |
 | --- | --- |
 | title, shoot_date, general_call | Nonempty title, local ISO date, and 24-hour HH:MM. Display times in Asia/Kolkata. |
-| primary_location_id, locations[] | Each location has a stable ID and name. Optional address, landmark, reporting/parking directions, HTTPS map links, weather coordinates, and location/emergency contact IDs. Primary location must exist. |
+| primary_location_id, locations[] | Each location has a stable ID and name. Optional address, landmark, reporting instructions, and a map selection with coordinates and an HTTPS navigation link. Primary location must exist. |
 | contacts[] | Stable ID, name, role or responsibility, optional tap-to-call number. These are the designated production contacts listed on the sheet. |
 | cast[] | Stable ID, name, character, call time and day offset, optional phone/email. IDs distinguish people with identical names. |
 | schedule[] | Stable ID, kind (scene, break, meal, move, wrap), local time, day offset, short description, optional location ID. Scene rows also carry a string scene number, assigned cast IDs, optional script text, and a share-script flag defaulting to false. |
-| rain_note | Optional manual instructions for weather changes. |
 
 Use stable IDs for citations and assignments when rows are reordered. Validate that referenced IDs belong to the same document and that a dated event has day offset 0 or 1. When deleting a cast member, remove their assignments in the same save. Require a new primary location before deleting the current one. Resolve other removed location/contact references before saving.
 

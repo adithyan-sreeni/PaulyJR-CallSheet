@@ -13,7 +13,14 @@ import {
   Coffee,
   Flag,
 } from "lucide-react";
-import { clock, dayLabel, maps, type Place, type Sheet } from "./data";
+import {
+  calendarDay,
+  clock,
+  dayLabel,
+  maps,
+  type Place,
+  type Sheet,
+} from "./data";
 import type { Tab } from "./Editor";
 
 function Weather({ p, date }: { p: Place; date: string }) {
@@ -86,7 +93,7 @@ function Weather({ p, date }: { p: Place; date: string }) {
         ac.abort();
       };
     }
-    set("Add coordinates to see the forecast");
+    set("Forecast unavailable without a map pin");
   }, [p.lat, p.lon, date]);
   return (
     <div className="weather">
@@ -212,7 +219,11 @@ export function SheetView({
                 >
                   <time>
                     {r.time ? clock(r.time) : "—"}
-                    {r.day === 1 && <small>Next day</small>}
+                    {r.day === 1 && (
+                      <small>
+                        {calendarDay(s.shoot_date, 1) || "Next day"}
+                      </small>
+                    )}
                   </time>
                   <div className={"mark " + r.kind}>
                     {r.kind === "scene" ? (
@@ -251,8 +262,10 @@ export function SheetView({
                 <b>{a.name}</b>
                 <span>{a.character}</span>
                 <time>
-                  {clock(a.time)}
-                  {a.day_offset ? " (+1)" : ""}
+                  {a.time ? clock(a.time) : "—"}
+                  {a.day_offset
+                    ? " · " + (calendarDay(s.shoot_date, 1) || "Next day")
+                    : ""}
                 </time>
               </div>
             ))}
@@ -268,7 +281,7 @@ export function SheetView({
             </div>
             {s.locations.length > 1 && (
               <select
-                aria-label="Location forecast"
+                aria-label="View location"
                 value={p.id}
                 onChange={(e) => location(e.target.value)}
               >
@@ -294,37 +307,12 @@ export function SheetView({
                     target="_blank"
                     rel="noreferrer"
                   >
-                    Shooting location <ArrowUpRight />
+                    Open in Google Maps <ArrowUpRight />
                   </a>
                 )}
-                {(l.parking || l.parking_url) && (
-                  <>
-                    <h4>Parking</h4>
-                    <p>{l.parking}</p>
-                    <a
-                      href={maps(l.parking_url, l.parking + " " + l.name)}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      Parking directions <ArrowUpRight />
-                    </a>
-                  </>
-                )}
-                {[l.contact_id, l.emergency_id].map((key, i) => {
-                  const c = s.contacts.find((x) => x.id === key);
-                  return (
-                    c && (
-                      <p key={i}>
-                        <b>{i ? "Emergency" : "Location contact"}</b> · {c.name}{" "}
-                        {c.phone && <a href={"tel:" + c.phone}>{c.phone}</a>}
-                      </p>
-                    )
-                  );
-                })}
               </div>
             ))}
             <Weather p={p} date={s.shoot_date} />
-            {s.rain_note && <p className="pad">Rain plan · {s.rain_note}</p>}
           </section>
           <section className="panel">
             <div className="panel-head">

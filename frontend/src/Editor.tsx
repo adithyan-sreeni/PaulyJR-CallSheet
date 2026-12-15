@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect, type ReactNode } from "react";
 import { useForm } from "react-hook-form";
+import { LocationPicker } from "./LocationPicker";
 import { Plus, Trash2, X } from "lucide-react";
 import {
   actor,
@@ -7,7 +8,7 @@ import {
   place,
   id,
   type Sheet,
-  type Place,
+  calendarDay,
   type Entry,
 } from "./data";
 
@@ -61,10 +62,10 @@ function choose(
   );
 }
 export const tabs = [
+  "Locations",
+  "Cast",
   "Shoot day",
   "Schedule",
-  "Cast",
-  "Locations",
   "Contacts",
 ] as const;
 export type Tab = (typeof tabs)[number];
@@ -100,20 +101,26 @@ export function Editor({
   ) {
     set({ ...s, [k]: s[k].map((x, j) => (i === j ? { ...x, ...v } : x)) });
   }
-  const day = (v: number, cb: (n: number) => void) =>
+  const day = (label: string, v: number, cb: (n: number) => void) =>
     choose(
-      "Shoot day",
+      label,
       v,
       [
-        [0, "Same day"],
-        [1, "Following day"],
+        [
+          0,
+          [calendarDay(s.shoot_date, 0), "Shoot date"]
+            .filter(Boolean)
+            .join(" · "),
+        ],
+        [
+          1,
+          [calendarDay(s.shoot_date, 1), "After midnight"]
+            .filter(Boolean)
+            .join(" · "),
+        ],
       ],
-      (x) => cb(+x),
+      (x) => cb(Number(x)),
     );
-  const contactOptions: [string, string][] = [
-    ["", "Unassigned"],
-    ...s.contacts.map((c) => [c.id, c.name] as [string, string]),
-  ];
   const remove = (fn: () => void) => (
     <button
       type="button"
@@ -155,7 +162,7 @@ export function Editor({
           </button>
         ))}
       </nav>
-      <section className="form-body">
+      <section key={tab} className="form-body">
         {tab === "Shoot day" && (
           <div className="fields">
             {(["title", "shoot_date", "general_call"] as const).map((k, i) => (
@@ -169,13 +176,6 @@ export function Editor({
                 />
               </Field>
             ))}
-            {choose(
-              "Primary location",
-              s.primary_location_id,
-              s.locations.map((p) => [p.id, p.name || "Unnamed location"]),
-              (v) => upd("primary_location_id", v),
-            )}
-            {input("Rain plan", s.rain_note, (v) => upd("rain_note", v))}
           </div>
         )}
         {tab === "Schedule" && (
@@ -223,14 +223,26 @@ export function Editor({
                       (v) => edit({ time: v }),
                       "time",
                     )}
-                    {day(e.day_offset, (v) => edit({ day_offset: v }))}
+                    {day("Entry date", e.day_offset, (v) =>
+                      edit({ day_offset: v }),
+                    )}
                     {choose(
                       "Location",
                       e.location_id,
                       [
-                        ["", "Primary location"],
+                        [
+                          "",
+                          "Primary · " +
+                            (s.locations.find(
+                              (p) => p.id === s.primary_location_id,
+                            )?.name || "First location"),
+                        ],
                         ...s.locations.map(
-                          (p) => [p.id, p.name] as [string, string],
+                          (p, j) =>
+                            [p.id, p.name || `Location ${j + 1}`] as [
+                              string,
+                              string,
+                            ],
                         ),
                       ],
                       (v) => edit({ location_id: v }),
@@ -258,6 +270,14 @@ export function Editor({
                         </label>
                         <fieldset>
                           <legend>Assigned cast</legend>
+                          {!s.cast.length && (
+                            <button
+                              type="button"
+                              onClick={() => select("Cast")}
+                            >
+                              Add cast first
+                            </button>
+                          )}
                           {s.cast.map((a) => (
                             <label key={a.id}>
                               <input
@@ -271,7 +291,7 @@ export function Editor({
                                   })
                                 }
                               />
-                              {a.name}
+                              {a.name || "Unnamed cast member"}
                             </label>
                           ))}
                         </fieldset>
@@ -316,7 +336,7 @@ export function Editor({
                     (v) => patch("cast", i, { time: v }),
                     "time",
                   )}
-                  {day(a.day_offset, (v) =>
+                  {day("Call date", a.day_offset, (v) =>
                     patch("cast", i, { day_offset: v }),
                   )}
                   {input(
@@ -343,6 +363,17 @@ export function Editor({
               <article key={p.id}>
                 <header>
                   <b>{p.name || "New location"}</b>
+                  {s.locations.length > 1 &&
+                    (p.id === s.primary_location_id ? (
+                      <small>Primary location</small>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => upd("primary_location_id", p.id)}
+                      >
+                        Set as primary
+                      </button>
+                    ))}
                   {p.id !== s.primary_location_id &&
                     remove(() =>
                       set({
@@ -363,9 +394,6 @@ export function Editor({
                       ["address", "Address"],
                       ["landmark", "Landmark"],
                       ["reporting", "Reporting instructions"],
-                      ["map_url", "Shoot map link (HTTPS)"],
-                      ["parking", "Parking instructions"],
-                      ["parking_url", "Parking map link (HTTPS)"],
                     ] as const
                   ).map(([k, label]) => (
                     <div key={k}>
@@ -374,31 +402,10 @@ export function Editor({
                       )}
                     </div>
                   ))}
-                  {(["lat", "lon"] as const).map((k, i2) => (
-                    <div key={k}>
-                      {input(
-                        ["Weather latitude", "Weather longitude"][i2],
-                        p[k] ?? "",
-                        (v) =>
-                          patch("locations", i, {
-                            [k]: v === "" ? null : Number(v),
-                          } as Partial<Place>),
-                        "number",
-                      )}
-                    </div>
-                  ))}
-                  {choose(
-                    "Location contact",
-                    p.contact_id,
-                    contactOptions,
-                    (v) => patch("locations", i, { contact_id: v }),
-                  )}
-                  {choose(
-                    "Emergency contact",
-                    p.emergency_id,
-                    contactOptions,
-                    (v) => patch("locations", i, { emergency_id: v }),
-                  )}
+                  <LocationPicker
+                    place={p}
+                    onPick={(v) => patch("locations", i, v)}
+                  />
                 </div>
               </article>
             ))}

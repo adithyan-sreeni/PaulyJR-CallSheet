@@ -214,7 +214,7 @@ function Workspace() {
                 onClick={() => {
                   const x = newDraft();
                   setBook({ active: x.localId, drafts: [...book.drafts, x] });
-                  edit("Shoot day");
+                  edit("Locations");
                   status("");
                 }}
               >
@@ -237,7 +237,7 @@ function Workspace() {
           <div className="buttons noprint">
             {!preview ? (
               <>
-                <button disabled={busy} onClick={() => edit("Shoot day")}>
+                <button disabled={busy} onClick={() => edit("Locations")}>
                   <Pencil />
                   Edit sheet
                 </button>

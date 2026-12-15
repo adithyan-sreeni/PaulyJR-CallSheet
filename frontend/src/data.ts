@@ -107,7 +107,6 @@ export function fresh(sample = false): Sheet {
     address: "Mattancherry, Kochi, Kerala",
     reporting: "Meet the direction team at the jetty entrance.",
     landmark: "Boat jetty",
-    parking: "Use the parking area near the jetty.",
     lat: 9.959,
     lon: 76.259,
     contact_id: "unit",
@@ -177,6 +176,16 @@ export const dayLabel = (d: string) =>
     month: "long",
     year: "numeric",
   });
+export function calendarDay(date: string, offset: number) {
+  const d = new Date(date + "T12:00:00Z");
+  if (!Number.isFinite(d.getTime())) return "";
+  d.setUTCDate(d.getUTCDate() + offset);
+  return d.toLocaleDateString("en-IN", {
+    day: "numeric",
+    month: "short",
+    timeZone: "UTC",
+  });
+}
 export function maps(url: string, query: string) {
   return url.startsWith("https://")
     ? url

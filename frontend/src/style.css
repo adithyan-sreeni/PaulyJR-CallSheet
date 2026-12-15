@@ -661,3 +661,10 @@ aside select {
   .panel-head {min-height:0;}
   .panel-head .icon-btn {display:none;}
 }
+
+.editor > header, .editor > nav, .editor > footer { flex-shrink: 0; }
+.editor > nav { overflow-x: auto; overflow-y: hidden; }
+.location-picker { grid-column: 1 / -1; min-width: 0; }
+.location-picker small { display: block; color: #585852; }
+.location-picker gmp-place-autocomplete { display: block; width: 100%; color-scheme: light; }
+.location-map { height: 220px; margin-top: 8px; border-radius: 8px; overflow: hidden; }

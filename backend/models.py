@@ -118,11 +118,13 @@ class Sheet(BaseModel):
                 "shoot_date",
                 "general_call",
                 "primary_location_id",
-                "rain_note",
                 "contacts",
-                "locations",
             },
         )
+        data["locations"] = [
+            p.model_dump(include={"id", "name", "address", "landmark", "reporting", "map_url", "lat", "lon"})
+            for p in self.locations
+        ]
         data["cast"] = [
             c.model_dump(include={"id", "name", "character", "time", "day_offset"})
             for c in self.cast

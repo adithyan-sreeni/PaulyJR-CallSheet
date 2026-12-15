@@ -4,11 +4,11 @@ Build a public interview demo where a coordinator can enter a shoot day and some
 
 | Feature | What someone can do |
 | --- | --- |
-| Shoot day | Create, reopen, edit, or delete a sheet. Enter the film/title, shoot date, general call, and primary location. |
+| Shoot day | Create, reopen, edit, or delete a sheet. Enter the film/title, shoot date, general call. |
 | Cast | Add, change, or remove an actor’s name, character, call time, and optional phone/email. Assign actors to scenes. |
 | Daily timeline | Enter a scene number such as 12A, short description, shooting time, and optional script text. Add lunch, dinner, other breaks, location moves, and wrap. Show scenes, events, and cast calls in time order, including entries after midnight. |
-| Locations and contacts | Include reporting instructions, landmark, separate shoot and parking map links, location contact, emergency contact, and named production responsibilities such as transport. Tap for directions or to call. |
-| Weather | Display the selected location’s forecast for the shoot date, temperature in °C, rain probability, and update time. Allow a manual rain-plan note. Show an unavailable state when the date or place has no forecast. |
+| Locations and contacts | Enter the location name, address, landmark, and reporting instructions. Pick a place on the inline Google map or enter details manually. The first location is primary by default. List emergency and production numbers in Contacts. |
+| Weather | Display the selected location’s forecast for the shoot date, temperature in °C, rain probability, and update time. Show an unavailable state when the date or place has no forecast. |
 | Mobile and print | Use one Pauly JR branded sheet with an immediately visible date, general call, and reporting point. Support Malayalam and English text, IST, and a clean A4 Print / Save as PDF view. |
 | Save and share | Autosave the working copy in this browser. Publish a read-only snapshot that opens across devices without sign-in. Copy its link, open WhatsApp with a prepared message, or open a prepared email. The sender chooses when to press Send. |
 | Ask the sheet | A bottom question bar answers from the displayed sheet. Ask about an actor’s day, scenes and exact script, a scene’s physical location, or the person responsible for a task. Answers link to the supporting entries. |

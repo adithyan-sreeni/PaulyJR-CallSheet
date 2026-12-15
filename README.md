@@ -4,7 +4,13 @@ Phase 1 of the interview app. Open the fictional Kerala shoot, edit the cast and
 
 ## Run locally
 
-From the repository root, with Docker Compose, Python 3.13, uv, and Node 22.12+ installed:
+Run these commands from the repository root. This workspace uses the PaulyJR Supabase database. The backend reads its private connection string from the local, Git-ignored `backend/.env` when launched with this command:
+
+```sh
+uv run --no-project --env-file backend/.env backend/.venv/bin/uvicorn backend.main:app --port 8000
+```
+
+For a fresh checkout using a local Docker database, install Docker Compose, Python 3.13, uv, and Node 22.12+, then run:
 
 ```sh
 docker compose up -d db
@@ -22,14 +28,19 @@ npm --prefix frontend run dev -- --port 5174
 
 Open http://localhost:5174. Vite proxies API requests to port 8000. Compose applies the SQL migration when it initializes its data volume. The local database password in these commands is for the loopback development service.
 
+## Google Maps picker
+
+Copy `frontend/.env.example` to `frontend/.env.local`, set `VITE_GOOGLE_MAPS_API_KEY`, and restart Vite. Enable Maps JavaScript API and Places API (New) for that browser key and restrict it to the app’s web origins. The Locations tab accepts manual details without a key. With a key, search for a place or select a point directly on the inline map. The saved pin supplies directions and forecast coordinates. [Google Maps setup](https://developers.google.com/maps/documentation/javascript/place-autocomplete-new)
+
 ## Storage and hosting
 
+- **Save to server** writes to `pjr.sheets` in the database selected by the backend’s `DATABASE_URL`. This workspace points to the Mumbai project in PaulyJR. The Docker-only command above points to the local `pjr-data` volume. Publishing writes a read-only snapshot to `pjr.shares`.
 - The editor keeps its secret and local drafts in this browser. Saving to the server checks the expected version. Reopening the server copy lets the editor resolve conflicting changes.
 - Each publication inserts a new immutable snapshot. The recipient view contains designated production contacts and only the scripts explicitly approved for sharing. Anyone with the URL can open it. Deleting the draft invalidates its links.
 - For hosted Supabase, run the migration in `supabase/migrations` with a migration role. Give a dedicated login membership in the created `pjr_api` role. Set the backend's `DATABASE_URL` to that login’s Postgres connection URI with TLS. Keep the `pjr` schema private.
 - For Render, install `backend/requirements.txt` and run `uvicorn backend.main:app --host 0.0.0.0 --port "$PORT"` from the repo root. Set `FRONTEND_ORIGIN` to the deployed frontend origin.
 - For Vercel, build the Vite project in `frontend` with access to the repository's shared brand assets. Set `VITE_API_URL` to the backend HTTPS origin before building. Rewrites for direct shared links are in `frontend/vercel.json`.
-- Weather uses Open-Meteo for the selected coordinates/date. If the forecast is unavailable, the timeline and rain plan remain usable.
+- Weather uses Open-Meteo for the selected coordinates/date. If the forecast is unavailable, the timeline remains usable.
 - Verify the production build with `npm --prefix frontend run build`.
 
 Implementation assistance: Codex wrote the Phase 1 implementation and exercised it locally. The read-only AI assistant and public deployment are later phases in [the plan](docs/implementation-plan.md).

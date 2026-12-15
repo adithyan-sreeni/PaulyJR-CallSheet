@@ -7,7 +7,7 @@ Read [finalized features](features.md), [architecture](architecture.md), and [da
 1. Start the React/Vite editor and FastAPI app. Add one fictional Kerala shoot day and use the [saved production logo](../assets/brand/originals/pauly-jr-pictures-logo-youtube.jpg) in the sheet header.
 2. Implement a complete vertical slice first. Enter a date, location, general call, one cast member, and one scene. Render a chronological sheet on a phone and restore it on refresh. This is the original brief’s first working milestone.
 3. Add sheet create/read/update/delete through FastAPI and the two Supabase tables. Add edit/remove controls for cast, scenes, and breaks. Include actor assignments, script text, and date offsets. Make local and remote save status clear. Confirm destructive sheet deletion in the UI.
-4. Finish the same sheet view with location/parking maps, production and emergency contact actions, forecast and rain note, Malayalam text, and A4 print CSS. Use browser preview to check the printed layout.
+4. Finish the same sheet view with an inline location picker, production and emergency contact actions, forecast, Malayalam text, and A4 print CSS. Use browser preview to check the printed layout.
 5. Publish the previewed public snapshot. Wire copy link, pre-filled WhatsApp, and pre-filled email to that snapshot. Open the copied URL in a second browser with no local draft. Editing the original should leave the published version intact.
 
 **Done when** someone can create, revisit, change, share, print, and delete a shoot day. A recipient can open a published sheet without signing in, and the shared version contains only the previewed data.
