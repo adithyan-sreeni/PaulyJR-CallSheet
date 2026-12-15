@@ -352,7 +352,7 @@ function Workspace() {
                 }
               >
                 <Save />
-                Save to server
+                Save
               </button>
               {d.id && (
                 <button
