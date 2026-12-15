@@ -1,8 +1,9 @@
-import { fresh, id, type Sheet } from "./data";
+import { api, fresh, id, type Sheet } from "./data";
 
 export type Draft = {
   localId: string;
   movie: string;
+  movie_id?: string;
   body: Sheet;
   id?: string;
   edit_key?: string;
@@ -42,8 +43,7 @@ export function load(): Book {
   } catch {
     /* Storage may be unavailable in private browsing. */
   }
-  const sample = { localId: id(), movie: id(), body: fresh(true) };
-  return { active: sample.localId, drafts: [sample] };
+  return { active: "", drafts: [] };
 }
 
 export function nextDay(drafts: Draft[]) {
@@ -70,4 +70,45 @@ export function libraryFor(sheets: Library[]): Library {
     locations: unique(sheets.flatMap((s) => s.locations)),
     contacts: unique(sheets.flatMap((s) => s.contacts)),
   };
+}
+
+export type PublicDay = {
+  id: string;
+  movie_id: string;
+  body: Sheet;
+  version: number;
+};
+
+export function directory(local: Draft[], saved: PublicDay[]): Draft[] {
+  // Match by server ID, preserving private local edits and pre-dashboard URLs.
+  const byId = new Map(saved.map((row) => [row.id, row]));
+  const aliases = new Map<string, string>();
+  const owned = local.map((d) => {
+    const movie_id = d.movie_id ?? (d.id && byId.get(d.id)?.movie_id);
+    if (d.id) byId.delete(d.id);
+    if (movie_id) aliases.set(movie_id, d.movie);
+    return { ...d, movie_id };
+  });
+  const visitors = Array.from(byId.values(), (row) => ({
+    ...row,
+    movie: aliases.get(row.movie_id) ?? row.movie_id,
+    localId: row.id,
+    saved: JSON.stringify(row.body),
+  }));
+  return [...visitors, ...owned];
+}
+
+export async function saveDraft(d: Draft, anchor?: Draft): Promise<Draft> {
+  const saved = JSON.stringify(d.body);
+  if (d.id && d.saved === saved) return d;
+  const path = anchor ? "/sheets?from_sheet=" + anchor.id : "/sheets";
+  const result = d.id
+    ? await api(
+        "/sheets/" + d.id,
+        "PUT",
+        { version: d.version, body: d.body },
+        d.edit_key,
+      )
+    : await api(path, "POST", d.body, anchor?.edit_key);
+  return { ...d, ...result, saved, share: undefined };
 }

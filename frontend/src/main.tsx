@@ -1,4 +1,10 @@
-import { useState, useEffect, type Dispatch, type SetStateAction } from "react";
+import {
+  useState,
+  useEffect,
+  useRef,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
 import { createRoot } from "react-dom/client";
 import {
   BrowserRouter,
@@ -22,12 +28,22 @@ import {
   ChevronLeft,
 } from "lucide-react";
 import logo from "../../assets/brand/originals/pauly-jr-pictures-logo-youtube.jpg";
-import { api, basics, dayLabel, type Sheet } from "./data";
+import { api, basics, type Sheet } from "./data";
 import { Editor, type Tab } from "./Editor";
 import { Assistant } from "./Assistant";
 import { SheetView } from "./SheetView";
 import { Movies } from "./Movies";
-import { load, newDraft, nextDay, type Book, type Draft } from "./movieBook";
+import { DayPicker } from "./DayPicker";
+import {
+  directory,
+  load,
+  newDraft,
+  nextDay,
+  saveDraft,
+  type PublicDay,
+  type Book,
+  type Draft,
+} from "./movieBook";
 import "@fontsource/noto-sans-malayalam/400.css";
 import "./style.css";
 
@@ -100,7 +116,83 @@ function Workspace() {
   const navigate = useNavigate();
   const [book, setBook] = useState<Book>(load),
     [disk, setDisk] = useState(true);
+  const latestBook = useRef(book);
+  const [catalog, setCatalog] = useState<PublicDay[]>([]);
+  const [sync, setSync] = useState<"loading" | "offline" | "ready">("loading");
+  const [creating, setCreating] = useState(false);
+  const [warning, setWarning] = useState("");
   useEffect(() => {
+    let live = true;
+    let fetching = false;
+    async function refresh() {
+      if (fetching) return;
+      fetching = true;
+      try {
+        const rows: PublicDay[] = await api("/movies");
+        // Fetch a private copy only for changed sheets whose keys this browser holds.
+        const updates = await Promise.all(
+          latestBook.current.drafts.map(async (d) => {
+            const row = rows.find((r) => r.id === d.id);
+            if (
+              !row ||
+              row.version <= (d.version ?? 0) ||
+              d.saved !== JSON.stringify(d.body)
+            )
+              return;
+            return d.edit_key
+              ? api("/sheets/" + d.id, "GET", undefined, d.edit_key)
+              : row;
+          }),
+        );
+        if (live) {
+          if (document.querySelector("dialog.editor[open]")) return;
+          setCatalog(rows);
+          if (updates.some(Boolean))
+            setBook((b) => ({
+              ...b,
+              drafts: b.drafts.map((d) => {
+                const row = updates.find((r) => r && r.id === d.id);
+                if (
+                  !row ||
+                  row.version <= (d.version ?? 0) ||
+                  d.saved !== JSON.stringify(d.body)
+                )
+                  return d;
+                return {
+                  ...d,
+                  ...row,
+                  saved: JSON.stringify(row.body),
+                  share: undefined,
+                };
+              }),
+            }));
+          setSync("ready");
+        }
+      } catch {
+        if (live) setSync("offline");
+      } finally {
+        fetching = false;
+      }
+    }
+    refresh();
+    window.addEventListener("focus", refresh);
+    return () => {
+      live = false;
+      window.removeEventListener("focus", refresh);
+    };
+  }, [movieId]);
+  const drafts = directory(book.drafts, catalog);
+  const movie =
+    movieId && (drafts.find((d) => d.movie_id === movieId)?.movie ?? movieId);
+  const days = movie ? drafts.filter((d) => d.movie === movie) : [];
+  const serverId = days.find((d) => d.movie_id)?.movie_id;
+  useEffect(() => {
+    if (serverId && movieId !== serverId)
+      navigate("/movies/" + serverId, { replace: true });
+  }, [movieId, serverId, navigate]);
+
+  useEffect(() => {
+    latestBook.current = book;
     try {
       localStorage.setItem("pjr-sheets-v1", JSON.stringify(book));
       setDisk(true);
@@ -108,65 +200,107 @@ function Workspace() {
       setDisk(false);
     }
   }, [book]);
-  if (!movieId)
-    return (
-      <>
-        <Header />
-        {!disk && (
-          <p role="alert">
-            Browser storage is unavailable. Changes may be lost on refresh.
-          </p>
-        )}
-        <Movies
-          drafts={book.drafts}
-          create={(title, date) => {
-            const d = newDraft(title, date);
-            setBook({ active: d.localId, drafts: [...book.drafts, d] });
-            navigate("/movies/" + d.movie);
-          }}
-        />
-      </>
-    );
+  async function create(title: string, date: string) {
+    if (creating) return;
+    setCreating(true);
+    let d = newDraft(title, date);
+    try {
+      d = await saveDraft(d);
+      setWarning("");
+    } catch {
+      setWarning("Movie saved locally only. Use Save to retry.");
+    } finally {
+      setCreating(false);
+    }
+    setBook((b) => ({ active: d.localId, drafts: [...b.drafts, d] }));
+    navigate("/movies/" + (d.movie_id ?? d.movie));
+  }
+  const notice = !disk
+    ? "Browser storage unavailable. Edit keys may be lost on refresh."
+    : sync === "offline"
+      ? "Couldn’t refresh saved movies. Showing available copies."
+      : warning;
   return (
-    <MovieWorkspace
-      key={movieId}
-      movieId={movieId}
-      book={book}
-      setBook={setBook}
-      disk={disk}
-    />
+    <>
+      <Header />
+      {notice && (
+        <div className="sync-warning noprint" role="alert">
+          {notice}
+        </div>
+      )}
+      {!movie ? (
+        <Movies
+          drafts={drafts}
+          create={create}
+          creating={creating}
+          loading={sync === "loading"}
+        />
+      ) : !days.length && sync !== "ready" ? (
+        <main>
+          <p role="status">
+            {sync === "loading"
+              ? "Opening movie…"
+              : "Movie unavailable offline."}
+          </p>
+          <Link to="/">Movies</Link>
+        </main>
+      ) : (
+        <MovieWorkspace
+          key={movie}
+          days={days}
+          book={book}
+          setBook={setBook}
+          disk={disk}
+          onSaved={() => setWarning("")}
+          onRemoved={(id) =>
+            setCatalog((rows) => rows.filter((row) => row.id !== id))
+          }
+        />
+      )}
+    </>
   );
 }
 
 function MovieWorkspace({
-  movieId,
+  days,
   book,
   setBook,
   disk,
+  onSaved,
+  onRemoved,
 }: {
-  movieId: string;
+  days: Draft[];
   book: Book;
   setBook: Dispatch<SetStateAction<Book>>;
   disk: boolean;
+  onSaved: () => void;
+  onRemoved: (id: string) => void;
 }) {
-  const [tab, edit] = useState<Tab | null>(null),
+  const [tab, setTab] = useState<Tab | null>(null),
     [preview, showPreview] = useState(false),
     [busy, working] = useState(false),
     [msg, status] = useState("");
-  const days = book.drafts.filter((d) => d.movie === movieId);
   const d =
     days.find((x) => x.localId === book.active) ?? days[days.length - 1];
   if (!d) return <Navigate to="/" replace />;
   const s = d.body;
-  const anchor = days.find((x) => x.id && x.edit_key);
+  const anchor = days.find((x) => x.id && x.edit_key) ?? days.find((x) => x.id);
+  const guest = !!d.id && !d.edit_key;
   const dirty = d.saved !== JSON.stringify(s);
   function patch(changes: Partial<Draft>) {
     setBook((b) => ({
       ...b,
-      drafts: b.drafts.map((x) =>
-        x.localId === d.localId ? { ...x, ...changes } : x,
-      ),
+      drafts: b.drafts.some((x) => x.localId === d.localId)
+        ? b.drafts.map((x) =>
+            x.localId === d.localId ? { ...x, ...changes } : x,
+          )
+        : [...b.drafts, { ...d, ...changes }],
     }));
+  }
+  function edit(section: Tab) {
+    // Keep this shoot day selected if another browser saves a different one.
+    setBook((b) => ({ ...b, active: d.localId }));
+    setTab(section);
   }
   async function run(fn: () => Promise<void>) {
     if (busy) return;
@@ -181,25 +315,27 @@ function MovieWorkspace({
     }
   }
   async function save() {
-    const valid = basics.safeParse(s);
-    if (!valid.success) throw Error(valid.error.issues[0].message);
-    if (!s.locations.every((p) => p.name.trim()))
-      throw Error("Enter a name for each location.");
-    if (!dirty && d.id) return d;
-    const path = anchor ? "/sheets?from_sheet=" + anchor.id : "/sheets";
-    const r = d.id
-      ? await api(
-          "/sheets/" + d.id,
-          "PUT",
-          { version: d.version, body: s },
-          d.edit_key,
-        )
-      : await api(path, "POST", s, anchor?.edit_key);
-    const next = { ...d, ...r, saved: JSON.stringify(s), share: undefined };
+    const next = await saveDraft(d, anchor);
     patch(next);
+    onSaved();
     return next;
   }
+  function closeEditor() {
+    setTab(null);
+    if (!dirty) return;
+    run(async () => {
+      try {
+        await save();
+        status("Saved to Supabase.");
+      } catch (e) {
+        const reason = e instanceof Error ? e.message : "Connection failed.";
+        status("Couldn’t sync changes. " + reason + " Use Save to retry.");
+      }
+    });
+  }
   async function publish() {
+    if (!basics.safeParse(s).success)
+      throw Error("Set a shoot date and general call before creating a link.");
     const saved = await save();
     const r = await api(
       "/sheets/" + saved.id + "/shares",
@@ -219,7 +355,10 @@ function MovieWorkspace({
       )
     )
       return;
-    if (d.id) await api("/sheets/" + d.id, "DELETE", undefined, d.edit_key);
+    if (d.id) {
+      await api("/sheets/" + d.id, "DELETE", undefined, d.edit_key);
+      onRemoved(d.id);
+    }
     const next = days.filter((x) => x !== d).at(-1);
     setBook((b) => ({
       drafts: b.drafts.filter((v) => v.localId !== d.localId),
@@ -232,31 +371,21 @@ function MovieWorkspace({
   );
   return (
     <>
-      <Header />
       <main>
         <div className="tools noprint">
           <div className="library">
             <Link to="/" className="movies-back">
               <ChevronLeft /> Movies
             </Link>
-            <select
+            <DayPicker
+              days={days}
+              active={d}
               disabled={busy || preview}
-              aria-label="Reopen sheet"
-              value={d.localId}
-              onChange={(e) => {
-                setBook({ ...book, active: e.target.value });
+              select={(active) => {
+                setBook((b) => ({ ...b, active }));
                 status("");
               }}
-            >
-              {days.map((x, i) => (
-                <option key={x.localId} value={x.localId}>
-                  {i + 1} ·{" "}
-                  {x.body.shoot_date
-                    ? dayLabel(x.body.shoot_date)
-                    : "Date pending"}
-                </option>
-              ))}
-            </select>
+            />
           </div>
           <div className="buttons">
             {!preview && (
@@ -265,7 +394,7 @@ function MovieWorkspace({
                 onClick={() => {
                   const x = newDraft(s.title, nextDay(days), d.movie);
                   setBook({ active: x.localId, drafts: [...book.drafts, x] });
-                  edit("Locations");
+                  setTab("Locations");
                   status("");
                 }}
               >
@@ -273,9 +402,9 @@ function MovieWorkspace({
                 New sheet
               </button>
             )}
-            <button onClick={() => print()}>
+            <button onClick={() => print()} aria-label="Print / PDF">
               <Printer />
-              Print / PDF
+              <span>Print / PDF</span>
             </button>
           </div>
         </div>
@@ -384,7 +513,11 @@ function MovieWorkspace({
             closing.
           </p>
         )}
-        <SheetView key={d.localId} s={s} edit={preview ? undefined : edit} />
+        <SheetView
+          key={d.localId}
+          s={s}
+          edit={preview || busy ? undefined : edit}
+        />
         {!preview && (
           <div className="storage noprint">
             <small>
@@ -437,25 +570,32 @@ function MovieWorkspace({
                   Reopen saved
                 </button>
               )}
-              <button
-                aria-label="Delete sheet"
-                disabled={busy}
-                onClick={() => run(remove)}
-              >
-                <Trash2 />
-              </button>
+              {!guest && (
+                <button
+                  aria-label="Delete sheet"
+                  disabled={busy}
+                  onClick={() => run(remove)}
+                >
+                  <Trash2 />
+                </button>
+              )}
             </div>
           </div>
         )}
-        <div hidden={preview || !!tab}>
-          <Assistant key={d.localId} sheet={s} savedId={d.id} anchor={anchor} />
-        </div>
+        <Assistant
+          key={"assistant-" + d.localId + (preview ? "-preview" : "")}
+          preview={preview}
+          sheet={s}
+          savedId={d.id}
+          anchor={guest ? d : anchor}
+        />
       </main>
       {tab && (
         <div className="overlay">
           <Editor
             s={s}
             initial={tab}
+            guest={guest}
             anchor={anchor}
             siblings={days.filter((x) => x !== d)}
             savedId={d.id}
@@ -463,7 +603,7 @@ function MovieWorkspace({
               patch({ body });
               status("");
             }}
-            close={() => edit(null)}
+            close={closeEditor}
           />
         </div>
       )}

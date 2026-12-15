@@ -76,10 +76,12 @@ export function Editor({
   set,
   close,
   initial,
+  guest,
   anchor,
   siblings,
   savedId,
 }: {
+  guest: boolean;
   anchor?: Draft;
   siblings: Draft[];
   savedId?: string;
@@ -317,22 +319,30 @@ export function Editor({
                         {input("Scene number", e.number, (v) =>
                           edit({ number: v }),
                         )}
-                        <Field name="Scene script">
-                          <textarea
-                            value={e.script}
-                            onChange={(x) => edit({ script: x.target.value })}
-                          />
-                        </Field>
-                        <label>
-                          <input
-                            type="checkbox"
-                            checked={!!e.share_script}
-                            onChange={(x) =>
-                              edit({ share_script: x.target.checked })
+                        {(!guest || e.share_script) && (
+                          <Field
+                            name={
+                              guest ? "Public scene script" : "Scene script"
                             }
-                          />{" "}
-                          Include script in shared sheet
-                        </label>
+                          >
+                            <textarea
+                              value={e.script}
+                              onChange={(x) => edit({ script: x.target.value })}
+                            />
+                          </Field>
+                        )}
+                        {!guest && (
+                          <label>
+                            <input
+                              type="checkbox"
+                              checked={!!e.share_script}
+                              onChange={(x) =>
+                                edit({ share_script: x.target.checked })
+                              }
+                            />{" "}
+                            Make this script public
+                          </label>
+                        )}
                         <fieldset>
                           <legend>Assigned cast</legend>
                           {!s.cast.length && (
@@ -367,7 +377,10 @@ export function Editor({
               );
             })}
             {add("Add schedule entry", () =>
-              upd("schedule", [...s.schedule, event()]),
+              upd("schedule", [
+                ...s.schedule,
+                { ...event(), share_script: guest },
+              ]),
             )}
           </>
         )}
@@ -410,17 +423,21 @@ export function Editor({
                   {day("Call date", a.day_offset, (v) =>
                     patch("cast", i, { day_offset: v }),
                   )}
-                  {input(
-                    "Phone · private",
-                    a.phone || "",
-                    (v) => patch("cast", i, { phone: v }),
-                    "tel",
-                  )}
-                  {input(
-                    "Email · private",
-                    a.email || "",
-                    (v) => patch("cast", i, { email: v }),
-                    "email",
+                  {!guest && (
+                    <>
+                      {input(
+                        "Phone · private",
+                        a.phone || "",
+                        (v) => patch("cast", i, { phone: v }),
+                        "tel",
+                      )}
+                      {input(
+                        "Email · private",
+                        a.email || "",
+                        (v) => patch("cast", i, { email: v }),
+                        "email",
+                      )}
+                    </>
                   )}
                 </div>
               </article>
@@ -558,7 +575,11 @@ export function Editor({
         )}
       </section>
       <footer>
-        <small>Draft saved as you type on this device</small>
+        <small>
+          {guest
+            ? "Closing saves your edits for everyone."
+            : "Closing saves changes. Production contacts are public."}
+        </small>
         <button className="dark" onClick={close}>
           Done
         </button>

@@ -1,13 +1,18 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight, CalendarDays, Plus, X } from "lucide-react";
+import { Assistant } from "./Assistant";
 import { fresh } from "./data";
 import { libraryFor, type Draft } from "./movieBook";
 
 export function Movies({
   drafts,
   create,
+  creating,
+  loading,
 }: {
+  creating: boolean;
+  loading: boolean;
   drafts: Draft[];
   create: (title: string, date: string) => void;
 }) {
@@ -17,6 +22,12 @@ export function Movies({
     if (!movies.has(d.movie)) movies.set(d.movie, []);
     movies.get(d.movie)!.push(d);
   }
+  const [selected, setSelected] = useState("");
+  const choices = Array.from(
+    movies.values(),
+    (days) => days.find((d) => d.id) ?? days[0],
+  ).reverse();
+  const target = choices.find((d) => d.movie === selected) ?? choices[0];
   return (
     <main className="movies">
       <div className="movie-heading">
@@ -25,7 +36,13 @@ export function Movies({
           <Plus /> New movie
         </button>
       </div>
-      {!movies.size && <p>Create a movie to start your first call sheet.</p>}
+      {!movies.size && (
+        <p role="status">
+          {loading
+            ? "Loading movies…"
+            : "Create a movie to start your first call sheet."}
+        </p>
+      )}
       <div className="movie-list">
         {Array.from(movies, ([movie, days]) => {
           const sheets = days.map((d) => d.body);
@@ -35,7 +52,13 @@ export function Movies({
             .sort()
             .at(-1);
           return (
-            <Link to={"/movies/" + movie} key={movie} className="movie-card">
+            <Link
+              to={
+                "/movies/" + (days.find((d) => d.movie_id)?.movie_id ?? movie)
+              }
+              key={movie}
+              className="movie-card"
+            >
               <div className="movie-art" aria-hidden="true" />
               <div className="movie-details">
                 <h2>{sheets[0].title || "Untitled shoot"}</h2>
@@ -61,7 +84,34 @@ export function Movies({
           );
         }).reverse()}
       </div>
-      <dialog className="new-movie" ref={dialog} aria-labelledby="movie-label">
+      {target && (
+        <Assistant
+          key={target.movie}
+          sheet={target.body}
+          anchor={target}
+          dashboard={
+            <select
+              aria-label="Movie to ask about"
+              value={target.movie}
+              onChange={(e) => setSelected(e.target.value)}
+            >
+              {choices.map((d) => (
+                <option key={d.movie} value={d.movie}>
+                  {d.body.title}
+                </option>
+              ))}
+            </select>
+          }
+        />
+      )}
+      <dialog
+        className="new-movie"
+        ref={dialog}
+        onCancel={(e) => {
+          if (creating) e.preventDefault();
+        }}
+        aria-labelledby="movie-label"
+      >
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -76,6 +126,7 @@ export function Movies({
             <h2 id="movie-label">New movie</h2>
             <button
               type="button"
+              disabled={creating}
               aria-label="Cancel"
               onClick={() => dialog.current?.close()}
             >
@@ -101,8 +152,12 @@ export function Movies({
               defaultValue={fresh().shoot_date}
             />
           </label>
-          <button className="dark">
-            Create movie <ArrowRight />
+          <small>
+            Anyone can edit public sheet details. This browser keeps the key for
+            private fields and deletion.
+          </small>
+          <button className="dark" disabled={creating}>
+            {creating ? "Creating…" : "Create movie"} <ArrowRight />
           </button>
         </form>
       </dialog>

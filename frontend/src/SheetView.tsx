@@ -187,8 +187,8 @@ export function SheetView({
           <h1>{s.title || "Untitled shoot"}</h1>
           <span className="meta">
             <MapPin />
-            {primary.name || "Choose a location"}
-            {primary.address && " · " + primary.address}
+            {primary.name || (primary.address ? "" : "Location pending")}
+            {primary.address && (primary.name ? " · " : "") + primary.address}
           </span>
         </div>
         <div className="call">
@@ -301,9 +301,9 @@ export function SheetView({
                 value={p.id}
                 onChange={(e) => location(e.target.value)}
               >
-                {s.locations.map((x) => (
+                {s.locations.map((x, index) => (
                   <option key={x.id} value={x.id}>
-                    {x.name}
+                    {x.name || x.address || "Location " + (index + 1)}
                   </option>
                 ))}
               </select>
@@ -318,7 +318,7 @@ export function SheetView({
                 <p>{l.address}</p>
                 {l.landmark && <p>Landmark · {l.landmark}</p>}
                 {l.reporting && <p>{l.reporting}</p>}
-                {(l.name || l.map_url) && (
+                {(l.name || l.address || l.map_url) && (
                   <a
                     href={maps(l.map_url, l.name + " " + l.address)}
                     target="_blank"

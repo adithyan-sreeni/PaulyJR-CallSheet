@@ -20,14 +20,16 @@ Each sheet belongs to one movie and represents one shoot day. Store its nested r
 
 Index sheets(movie_id, updated_at desc) for movie libraries and assistant lookups. Derive the movie library from its sheets and deduplicate by item ID. A reused item is copied into the new day so earlier sheets remain intact. Index shares.sheet_id for cascading deletion. Both primary keys already support lookups. Use a private schema with a least-privilege server connection. Grant the API database role the necessary sheet CRUD and snapshot insert/read permissions. Keep these tables inaccessible to anonymous browser database clients.
 
-On save, match the sheet, edit-key digest, and expected version in the same update. Increment the version atomically. A stale authorized edit returns 409 and preserves the browser draft. Publish by inserting a snapshot of the exact expected version and verifying the edit key in one transaction. Share rows have no update endpoint.
+Lock the sheet and check its expected version before saving. Validate any supplied key. Without a key, merge public edits by entry ID and preserve private fields. Increment the version atomically. A stale edit returns 409 and preserves the browser draft. Publish by inserting a snapshot of the exact expected version in one transaction. Share rows have no update endpoint.
 
 ## Shoot-day document
+
+Autosave accepts incomplete dates, times, names and scene details while checking record IDs, references, types and size limits. The public dashboard uses the same field allowlist as a share link. Publication additionally requires the completed fields below.
 
 | Field | Shape and rules |
 | --- | --- |
 | title, shoot_date, general_call | Nonempty title, local ISO date, and 24-hour HH:MM. Display times in Asia/Kolkata. |
-| primary_location_id, locations[] | Each location has a stable ID and name. Optional address, landmark, reporting instructions, and a map selection with coordinates and an HTTPS navigation link. Primary location must exist. |
+| primary_location_id, locations[] | Each location has a stable ID and an optional name. Optional address, landmark, reporting instructions, and a map selection with coordinates and an HTTPS navigation link. Primary location must exist. |
 | contacts[] | Stable ID, name, role or responsibility, optional tap-to-call number. These are the designated production contacts listed on the sheet. |
 | cast[] | Stable ID, name, character, call time and day offset, optional phone/email. IDs distinguish people with identical names. |
 | schedule[] | Stable ID, kind (scene, break, meal, move, wrap), local time, day offset, short description, optional location ID. Scene rows also carry a string scene number, assigned cast IDs, optional script text, and a share-script flag defaulting to false. |

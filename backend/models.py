@@ -1,5 +1,6 @@
 from datetime import date
-from typing import Annotated, Literal
+from typing import Annotated, ClassVar, Literal
+
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -28,7 +29,7 @@ class Contact(Record):
 
 
 class Location(Record):
-    name: Name
+    name: str = Field(default="", max_length=180)
     address: Text = ""
     landmark: Text = ""
     reporting: Text = ""
@@ -72,6 +73,7 @@ class Event(Timed):
 
 class Sheet(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    require_scene_numbers: ClassVar[bool] = True
     title: Name
     shoot_date: date
     general_call: Time
@@ -104,7 +106,11 @@ class Sheet(BaseModel):
             if (place.lat is None) != (place.lon is None):
                 raise ValueError("Enter both coordinates")
         for event in self.schedule:
-            if event.kind == "scene" and not event.number:
+            if (
+                self.require_scene_numbers
+                and event.kind == "scene"
+                and not event.number
+            ):
                 raise ValueError("A scene needs a scene number")
             if event.location_id not in places | {""} or set(event.cast_ids) - actors:
                 raise ValueError("Unknown scene assignment")
@@ -122,7 +128,18 @@ class Sheet(BaseModel):
             },
         )
         data["locations"] = [
-            p.model_dump(include={"id", "name", "address", "landmark", "reporting", "map_url", "lat", "lon"})
+            p.model_dump(
+                include={
+                    "id",
+                    "name",
+                    "address",
+                    "landmark",
+                    "reporting",
+                    "map_url",
+                    "lat",
+                    "lon",
+                }
+            )
             for p in self.locations
         ]
         data["cast"] = [
@@ -140,9 +157,37 @@ class Sheet(BaseModel):
                     "location_id",
                     "number",
                     "cast_ids",
+                    "share_script",
                 }
             )
             | {"script": e.script if e.share_script else ""}
             for e in self.schedule
         ]
         return data
+
+
+class DraftCast(Cast):
+    name: Name | Literal[""]
+    character: Name | Literal[""]
+    time: Time | Literal[""]
+
+
+class DraftContact(Contact):
+    name: Name | Literal[""]
+    role: Name | Literal[""]
+
+
+class DraftEvent(Event):
+    description: Name | Literal[""]
+    time: Time | Literal[""]
+
+
+class DraftSheet(Sheet):
+    """Allow incomplete form fields, but keep ID, reference and size checks."""
+
+    require_scene_numbers = False
+    shoot_date: date | Literal[""]
+    general_call: Time | Literal[""]
+    contacts: list[DraftContact] = Field(max_length=200)
+    cast: list[DraftCast] = Field(max_length=200)
+    schedule: list[DraftEvent] = Field(max_length=400)

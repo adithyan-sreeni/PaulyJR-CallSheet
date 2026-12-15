@@ -3,7 +3,7 @@
 import asyncio
 import json
 import os
-from datetime import date, datetime
+from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -21,38 +21,12 @@ from pydantic import (
     model_validator,
 )
 
-from .models import Cast, Contact, Event, Location, Name, Sheet, Time
+from .models import DraftSheet, Name
 from .sheet_tools import SheetTools
 
 
-class DraftCast(Cast):
-    name: Name | Literal[""]
-    character: Name | Literal[""]
-    time: Time | Literal[""]
-
-
-class DraftContact(Contact):
-    name: Name | Literal[""]
-    role: Name | Literal[""]
-
-
-class DraftEvent(Event):
-    description: Name | Literal[""]
-    time: Time | Literal[""]
-
-
-class DraftLocation(Location):
-    name: Name | Literal[""]
-
-
-class AssistantDraft(Sheet):
+class AssistantDraft(DraftSheet):
     title: Name | Literal[""]
-    shoot_date: date | Literal[""]
-    general_call: Time | Literal[""]
-    locations: list[DraftLocation] = Field(min_length=1, max_length=40)
-    contacts: list[DraftContact] = Field(max_length=200)
-    cast: list[DraftCast] = Field(max_length=200)
-    schedule: list[DraftEvent] = Field(max_length=400)
 
     @model_validator(mode="after")
     def references(self):

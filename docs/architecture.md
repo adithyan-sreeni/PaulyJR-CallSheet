@@ -13,8 +13,8 @@ Use one repository with a Vite frontend and a Python API. React handles entry, s
 
 ## Data flow
 
-1. Editing immediately saves the working copy locally. Save to server creates or updates the working sheet. If saving fails, retain the local draft and show a retry action. Only mark the draft saved remotely after a successful response.
-2. FastAPI issues a random edit key when a sheet is created. The browser uses it as a bearer credential for that sheet. It also grants access to the movie library, new shoot days, and movie-wide assistant searches. Editing another sheet requires its own key. The server stores its hash. A sheet ID alone grants no draft access. If browser data is cleared, an unsigned-in editor can lose edit access.
+1. Editing immediately saves the working copy locally. Creating a movie or closing the editor saves the working sheet to Supabase, including incomplete entries. Location names are optional, including for share links. If saving fails, retain the local draft and show a retry action. Only mark the draft saved remotely after a successful response.
+2. FastAPI issues a random edit key when a sheet is created. The browser uses it as a bearer credential for that sheet. Public fields are editable from any browser. Private fields and deletion require the matching key. A visitor adding a day receives a key scoped to that day. It cannot grant access to other days’ private library or script data. The server stores a hash of the entire key, including the scope prefix.
 3. Publish the saved version after a public preview. FastAPI builds an allowlisted snapshot and creates a fresh random share ID. Preview, public HTML, public PDF, and public AI use the same public fields. Previously shared links continue to show their original snapshots until the sheet is deleted.
 4. Derive the visible timeline from cast calls and schedule rows. Sort by local day offset and time, using a stable tie-break for simultaneous entries. Print the existing sheet with print CSS that hides controls. Use the forecast displayed at print time and include its timestamp.
 5. Use the selected map pin for directions and the shoot-date forecast in Asia/Kolkata.
@@ -23,12 +23,13 @@ Use one repository with a Vite frontend and a Python API. React handles entry, s
 
 | Route | Behavior |
 | --- | --- |
-| POST /sheets | Start a movie or use `?from_sheet={id}` with that sheet’s key to add a day. Return the movie ID, sheet ID, version, and one-time edit key. |
-| GET /sheets/{id}/library | Check the sheet key and return cast, location and contact records for that movie, newest save first. |
-| GET, PUT, DELETE /sheets/{id} | Require that sheet’s edit key. PUT replaces the validated draft and checks the expected version. DELETE removes draft and snapshots. |
-| POST /sheets/{id}/shares | Require the edit key and expected version. Return the immutable snapshot URL. |
+| GET /movies | Return saved days with their movie IDs and public fields. The client groups by movie ID, matching local edits by sheet ID. Refresh on navigation and browser focus. |
+| POST /sheets | Start a movie or use `?from_sheet={id}` to add a day. Return the movie ID, sheet ID, version, and one-time edit key. |
+| GET /sheets/{id}/library | Return cast, locations and contacts, newest save first. Public requests and day-only keys receive public fields. |
+| GET, PUT, DELETE /sheets/{id} | GET and PUT allow public fields without a key. PUT checks the version and preserves private fields by entry ID. DELETE requires the sheet key and removes its snapshots. |
+| POST /sheets/{id}/shares | Check the expected version and publish an immutable public snapshot. |
 | GET /shares/{share_id} | Return only that published document. Unknown or deleted links yield 404. |
-| POST /ask | Movie scope requires an anchor sheet ID and its edit key. The server looks up the movie ID before querying its sheets. The current draft replaces its saved copy for that request. The default current-sheet mode skips the database search. |
+| POST /ask | Movie scope requires an anchor sheet ID. Anonymous questions use the public fields. The corresponding edit key permits private script lookups. The server looks up the movie ID before querying its sheets. The current draft replaces its saved copy for that request. The default current-sheet mode skips the database search. |
 | POST /shares/{share_id}/ask | Load only the immutable public snapshot identified by the URL. |
 
 ## Assistant contract

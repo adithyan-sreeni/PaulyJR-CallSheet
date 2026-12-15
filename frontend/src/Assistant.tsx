@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
+import { ChevronDown, ChevronUp, Sparkles, Send } from "lucide-react";
 import { api, type Sheet } from "./data";
 
 type Source = {
@@ -18,13 +25,18 @@ export function Assistant({
   savedId,
   anchor,
   share,
+  dashboard,
+  preview,
 }: {
+  dashboard?: ReactNode;
+  preview?: boolean;
   sheet: Sheet;
   savedId?: string;
   anchor?: { id?: string; edit_key?: string };
   share?: string;
 }) {
-  const [current, setCurrent] = useState(true);
+  const [current, setCurrent] = useState(!dashboard);
+  const [open, setOpen] = useState(false);
   const [question, setQuestion] = useState("");
   const [turns, setTurns] = useState<Exchange[]>([]);
   const history = turns.filter((turn) => turn.current === current);
@@ -35,12 +47,13 @@ export function Assistant({
   useEffect(() => {
     const log = transcript.current;
     if (log) log.scrollTop = log.scrollHeight;
-  }, [turns, current]);
+  }, [turns, current, open]);
 
   async function ask(event: FormEvent) {
     event.preventDefault();
     if (busy || !question.trim()) return;
     setBusy(true);
+    setOpen(true);
     setError("");
     const input = {
       question: question.trim(),
@@ -60,13 +73,23 @@ export function Assistant({
             "POST",
             {
               ...input,
-              scope: current || !anchor ? "current" : "movie",
+              scope: current || !anchor?.id ? "current" : "movie",
               anchor_id: current ? undefined : anchor?.id,
               saved_id: savedId,
-              current: {
-                ...sheet,
-                cast: sheet.cast.map(({ phone, email, ...actor }) => actor),
-              },
+              current:
+                dashboard && anchor?.id
+                  ? null
+                  : {
+                      ...sheet,
+                      schedule: preview
+                        ? sheet.schedule.map((e) =>
+                            e.share_script ? e : { ...e, script: "" },
+                          )
+                        : sheet.schedule,
+                      cast: sheet.cast.map(
+                        ({ phone, email, ...actor }) => actor,
+                      ),
+                    },
             },
             current ? undefined : anchor?.edit_key,
           );
@@ -86,74 +109,122 @@ export function Assistant({
 
   return (
     <section
-      className="assistant panel noprint"
+      className="assistant noprint"
       aria-label="Call sheet assistant"
+      onKeyDown={(event) => {
+        if (event.key === "Escape") setOpen(false);
+      }}
     >
-      <h2>Ask the call sheet</h2>
-      {share ? (
-        <small>Searching this published sheet</small>
-      ) : (
-        <label>
-          <input
-            type="checkbox"
-            checked={current}
-            disabled={busy}
-            onChange={(e) => {
-              setCurrent(e.target.checked);
-              setError("");
-            }}
-          />{" "}
-          This sheet only
-        </label>
-      )}
-      {!share && !current && (
-        <small>
-          {anchor
-            ? "Searching this draft and saved sheets for " + sheet.title
-            : "Only this draft is available. Save a sheet to search across shoot days."}
-        </small>
-      )}
-      {history.length > 0 && (
-        <div
-          className="assistant-transcript"
-          ref={transcript}
-          role="log"
-          aria-label="Conversation"
-        >
-          {history.map((turn, index) => (
-            <article key={index}>
-              <p className="assistant-question">{turn.question}</p>
-              <p>{turn.answer}</p>
-              {turn.sources.map((source, sourceIndex) => (
-                <details key={sourceIndex}>
-                  <summary>
-                    {source.title} · {source.date} · {source.label}
-                    {source.version && " · v" + source.version}
-                  </summary>
-                  <p>{source.text}</p>
-                  {source.sheet === "current" && (
-                    <a href={"#" + source.anchor}>Go to entry</a>
-                  )}
-                </details>
+      <div className="assistant-inner">
+        {open && history.length > 0 && (
+          <div
+            className="assistant-transcript"
+            ref={transcript}
+            role="log"
+            aria-label="Conversation"
+          >
+            {history.map((turn, index) => (
+              <article key={index}>
+                <p className="assistant-question">{turn.question}</p>
+                <p>{turn.answer}</p>
+                {turn.sources.map((source, sourceIndex) => (
+                  <details key={sourceIndex}>
+                    <summary>
+                      {source.title} · {source.date} · {source.label}
+                      {source.version && " · v" + source.version}
+                    </summary>
+                    <p>{source.text}</p>
+                    {source.sheet === "current" && (
+                      <a
+                        href={"#" + source.anchor}
+                        onClick={() => setOpen(false)}
+                      >
+                        Go to entry
+                      </a>
+                    )}
+                  </details>
+                ))}
+              </article>
+            ))}
+          </div>
+        )}
+        {error && open && <p role="alert">{error}</p>}
+        <div className="ask-bar">
+          <div className="ask-heading">
+            <span className="ask-badge">
+              <Sparkles aria-hidden="true" />
+            </span>
+            <h2>{dashboard ? "Ask about" : "Ask the call sheet"}</h2>
+          </div>
+          <div className="ask-scope">
+            {dashboard ??
+              (share || preview ? (
+                <small>{share ? "Published sheet" : "Public preview"}</small>
+              ) : (
+                <label
+                  title={
+                    current
+                      ? "Uncheck to include other saved days of this movie"
+                      : "Searching this movie’s saved days"
+                  }
+                >
+                  <input
+                    type="checkbox"
+                    checked={current}
+                    disabled={busy}
+                    onChange={(e) => {
+                      setCurrent(e.target.checked);
+                      setError("");
+                    }}
+                  />
+                  This sheet only
+                </label>
               ))}
-            </article>
-          ))}
+          </div>
+          <form onSubmit={ask}>
+            <input
+              aria-label="Question about the shoot"
+              value={question}
+              maxLength={600}
+              readOnly={busy}
+              onChange={(e) => setQuestion(e.target.value)}
+              onFocus={() => setOpen(true)}
+              placeholder={
+                history.length
+                  ? "Ask a follow-up…"
+                  : dashboard
+                    ? "Ask about shoot days…"
+                    : "When is lunch?"
+              }
+            />
+            <button
+              className="dark"
+              disabled={busy || !question.trim()}
+              aria-label={busy ? "Looking up…" : "Ask"}
+            >
+              <span>{busy ? "Looking up…" : "Ask"}</span>
+              <Send />
+            </button>
+          </form>
+          {(history.length > 0 || error) && (
+            <button
+              className="toggle-chat"
+              aria-label={open ? "Minimize conversation" : "Show conversation"}
+              aria-expanded={open}
+              onClick={() => setOpen(!open)}
+            >
+              {open ? <ChevronDown /> : <ChevronUp />}
+            </button>
+          )}
         </div>
-      )}
-      <form onSubmit={ask}>
-        <input
-          aria-label="Question about the shoot"
-          value={question}
-          maxLength={600}
-          readOnly={busy}
-          onChange={(e) => setQuestion(e.target.value)}
-          placeholder={history.length ? "Ask a follow-up…" : "When is lunch?"}
-        />
-        <button className="dark" disabled={busy || !question.trim()}>
-          {busy ? "Looking up…" : "Ask"}
-        </button>
-      </form>
-      {error && <p role="alert">{error}</p>}
+        {!dashboard && !share && !preview && !current && (
+          <small className="scope-note">
+            {anchor?.id
+              ? "Searching this sheet and saved days for " + sheet.title
+              : "Only this draft is available until a sheet is saved."}
+          </small>
+        )}
+      </div>
     </section>
   );
 }
