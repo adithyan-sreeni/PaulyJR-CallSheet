@@ -321,7 +321,7 @@ export function SheetView({
               {pencil("Contacts")}
             </div>
             {s.contacts.map((c) => (
-              <div className="contact" key={c.id}>
+              <div className="contact" id={"contact-" + c.id} key={c.id}>
                 <small>{c.role}</small>
                 <b>{c.name}</b>
                 {c.phone && <a href={"tel:" + c.phone}>{c.phone}</a>}

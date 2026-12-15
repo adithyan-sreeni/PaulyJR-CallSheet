@@ -2,24 +2,34 @@ import hashlib
 import os
 import secrets
 from collections import deque
+from pathlib import Path
 from threading import Lock
 from time import monotonic
 from uuid import UUID
 
 import psycopg
+from dotenv import load_dotenv
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
+from .assistant import EditorQuestion, Question, answer, require_key
 from .models import Sheet
+
+# Load backend/.env regardless of the launch directory. Hosting variables take precedence.
+load_dotenv(Path(__file__).with_name(".env"))
 
 app = FastAPI(title="Pauly JR call sheets")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=os.getenv("FRONTEND_ORIGIN", "http://localhost:5173").split(","),
+    allow_origins=os.getenv(
+        "FRONTEND_ORIGIN",
+        "http://localhost:5173,http://localhost:5174,https://paulyjr.vercel.app",
+    ).split(","),
     allow_methods=["GET", "POST", "PUT", "DELETE"],
     allow_headers=["Authorization", "Content-Type"],
 )
@@ -31,18 +41,20 @@ limit_lock = Lock()
 async def limits(request: Request, next_handler):
     if request.method in {"PUT", "POST"}:
         ip = request.client.host if request.client else "unknown"
+        asking = request.url.path.rstrip("/").endswith("/ask")
+        bucket = (ip, asking)
         now = monotonic()
         with limit_lock:
             if len(requests_by_ip) >= 1024:
                 for key in list(requests_by_ip):
                     if requests_by_ip[key][-1] < now - 60:
                         del requests_by_ip[key]
-            if ip not in requests_by_ip and len(requests_by_ip) >= 1024:
+            if bucket not in requests_by_ip and len(requests_by_ip) >= 1024:
                 return JSONResponse({"detail": "Server busy"}, 429)
-            times = requests_by_ip.setdefault(ip, deque())
+            times = requests_by_ip.setdefault(bucket, deque())
             while times and times[0] < now - 60:
                 times.popleft()
-            if len(times) >= 60:
+            if len(times) >= (10 if asking else 60):
                 return JSONResponse({"detail": "Try again in a minute"}, 429)
             times.append(now)
         buf = bytearray()
@@ -155,3 +167,35 @@ def shared(share_id: UUID):
         if not row:
             raise HTTPException(404, "This shared sheet is unavailable.")
         return row
+
+
+@app.post("/ask")
+async def editor_ask(q: EditorQuestion):
+    require_key()
+
+    def saved_sheets():
+        with connect() as db:
+            rows = db.execute(
+                "select id, version, body from pjr.sheets order by updated_at desc"
+            ).fetchall()
+        return [
+            (str(r["id"]), r["version"], r["body"])
+            for r in rows
+            if not q.current or str(r["id"]) != q.saved_id
+        ]
+
+    sheets = await run_in_threadpool(saved_sheets) if q.scope == "all" else []
+    if q.current:
+        sheets.insert(0, ("current", None, q.current.model_dump(mode="json")))
+    elif q.scope == "current":
+        raise HTTPException(
+            422, "Complete the current sheet’s required fields before asking about it."
+        )
+    return await answer(q, sheets)
+
+
+@app.post("/shares/{share_id}/ask")
+async def shared_ask(share_id: UUID, q: Question):
+    record = await run_in_threadpool(shared, share_id)
+    require_key()
+    return await answer(q, [("current", record["sheet_version"], record["body"])])

@@ -198,7 +198,8 @@ export async function api(
   body?: unknown,
   key?: string,
 ) {
-  const res = await fetch((import.meta.env.VITE_API_URL || "/api") + path, {
+  const baseUrl = (import.meta.env.VITE_API_URL || "/api").replace(/\/+$/, "");
+  const res = await fetch(baseUrl + path, {
     method,
     headers: {
       "Content-Type": "application/json",
@@ -219,5 +220,9 @@ export async function api(
         : error.detail || "Could not reach the sheet server. Try again.",
     );
   }
-  return res.status === 204 ? null : res.json();
+  if (res.status === 204) return null;
+  if (!res.headers.get("content-type")?.includes("application/json")) {
+    throw Error("The app received a page instead of an API response. Check the backend URL.");
+  }
+  return res.json();
 }

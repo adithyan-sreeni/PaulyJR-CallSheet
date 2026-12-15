@@ -668,3 +668,14 @@ aside select {
 .location-picker small { display: block; color: #585852; }
 .location-picker gmp-place-autocomplete { display: block; width: 100%; color-scheme: light; }
 .location-map { height: 220px; margin-top: 8px; border-radius: 8px; overflow: hidden; }
+
+.assistant { margin-top: 20px; padding: 20px; display: grid; gap: 10px; }
+.assistant h2, .assistant p { margin: 0; }
+.assistant p { white-space: pre-wrap; overflow-wrap: anywhere; margin-block: 8px; }
+.assistant form { display: flex; gap: 8px; }
+.assistant form input { flex: 1; min-width: 0; border: 1px solid #85858c; border-radius: 8px; padding: 10px; }
+.assistant summary { cursor: pointer; padding-block: 5px; }
+.assistant-transcript { max-height: min(55dvh, 32rem); overflow-y: auto; }
+.assistant-transcript article { display: grid; padding: 0 6px 10px 0; }
+.assistant p.assistant-question { justify-self: end; background: #f3efe4; border-radius: 12px; padding: 8px 12px; }
+@media print { .assistant { display: none; } }

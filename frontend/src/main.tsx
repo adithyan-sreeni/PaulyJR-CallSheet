@@ -16,6 +16,7 @@ import {
 import logo from "../../assets/brand/originals/pauly-jr-pictures-logo-youtube.jpg";
 import { api, basics, fresh, id, type Sheet } from "./data";
 import { Editor, type Tab } from "./Editor";
+import { Assistant } from "./Assistant";
 import { SheetView } from "./SheetView";
 import "@fontsource/noto-sans-malayalam/400.css";
 import "./style.css";
@@ -97,6 +98,7 @@ function Shared() {
               IST
             </small>
             <SheetView s={record.body} shared />
+            <Assistant key={slug} sheet={record.body} share={slug} />
           </>
         ) : (
           <p>Opening call sheet…</p>
@@ -396,6 +398,9 @@ function Workspace() {
             </div>
           </div>
         )}
+        <div hidden={preview || !!tab}>
+          <Assistant key={d.localId} sheet={s} savedId={d.id} />
+        </div>
       </main>
       {tab && (
         <div className="overlay">

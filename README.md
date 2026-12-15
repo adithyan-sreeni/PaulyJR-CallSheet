@@ -4,10 +4,10 @@ Phase 1 of the interview app. Open the fictional Kerala shoot, edit the cast and
 
 ## Run locally
 
-Run these commands from the repository root. This workspace uses the PaulyJR Supabase database. The backend reads its private connection string from the local, Git-ignored `backend/.env` when launched with this command:
+Run these commands from the repository root. This workspace uses the PaulyJR Supabase database. FastAPI loads the Git-ignored `backend/.env` on startup. Variables supplied by the shell or hosting platform take precedence. Restart FastAPI after editing the file.
 
 ```sh
-uv run --no-project --env-file backend/.env backend/.venv/bin/uvicorn backend.main:app --port 8000
+backend/.venv/bin/uvicorn backend.main:app --port 8000
 ```
 
 For a fresh checkout using a local Docker database, install Docker Compose, Python 3.13, uv, and Node 22.12+, then run:
@@ -43,4 +43,11 @@ Copy `frontend/.env.example` to `frontend/.env.local`, set `VITE_GOOGLE_MAPS_API
 - Weather uses Open-Meteo for the selected coordinates/date. If the forecast is unavailable, the timeline remains usable.
 - Verify the production build with `npm --prefix frontend run build`.
 
-Implementation assistance: Codex wrote the Phase 1 implementation and exercised it locally. The read-only AI assistant and public deployment are later phases in [the plan](docs/implementation-plan.md).
+Implementation assistance: Codex wrote the Phase 1 implementation and exercised it locally. Phase 2 adds the English call-sheet assistant.
+
+
+## Call-sheet assistant
+
+Set `OPENAI_API_KEY` in the backend environment and restart FastAPI. The optional `OPENAI_MODEL` defaults to `gpt-4.1-mini`. The Vercel frontend uses `VITE_API_URL` for the FastAPI HTTPS origin. Keep the OpenAI key on the backend.
+
+**This sheet only** is the default. Turn it off to search the open draft and all server-saved sheets, including unpublished scenes. On a shared URL the assistant reads only that published snapshot. The shared URL bounds the shared assistant; visitors can independently open the public editor. Cast phone and email are excluded from lookup results. The open chat keeps the transcript in browser memory and sends up to eight recent exchanges for context. Reloading the page clears it.

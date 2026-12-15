@@ -27,11 +27,12 @@ Use one repository with a Vite frontend and a Python API. React handles entry, s
 | GET, PUT, DELETE /sheets/{id} | Require that sheet’s edit key. PUT replaces the validated draft and checks the expected version. DELETE removes draft and snapshots. |
 | POST /sheets/{id}/shares | Require the edit key and expected version. Return the immutable snapshot URL. |
 | GET /shares/{share_id} | Return only that published document. Unknown or deleted links yield 404. |
-| POST /sheets/{id}/ask or /shares/{share_id}/ask | Resolve the authorized sheet server-side and answer a bounded question. For editor questions, save pending changes first. |
+| POST /ask | Any editor visitor may search every server-saved sheet. The current draft replaces its saved copy for that request. The default current-sheet mode skips the database search. |
+| POST /shares/{share_id}/ask | Load only the immutable public snapshot identified by the URL. |
 
 ## Assistant contract
 
-Load one authorized document per request and bind it to the tool context. Implement four plain functions for actor-day lookup, script lookup by scene, physical scene location, and responsibility/contact lookup. The agent can combine actor-day and script results to answer “What lines does Nivin have today?” Return the stored excerpt verbatim with the scene anchor. If the excerpt has multiple speakers, show it as scene text rather than attributing all lines to one actor.
+Bind the resolved sheets to one read-only search tool with five lookup modes: actor-day, scene script, scene location, production responsibility, and schedule entries such as meals and breaks. The Agents SDK can call the tool again within the five-turn limit when the first lookup needs more context. The agent can combine actor-day and script results to answer “What lines does Nivin have today?” Return the stored excerpt verbatim with the scene anchor. If the excerpt has multiple speakers, show it as scene text rather than attributing all lines to one actor.
 
 Each result includes stable entry IDs. Build clickable sources in application code from those IDs and display the sheet date/version. Ask for clarification on duplicate names. If a scene, script, location, or owner is missing, say so. A shared view only supplies its own snapshot to the tools, even if the prompt asks about other sheets or private contact details.
 
