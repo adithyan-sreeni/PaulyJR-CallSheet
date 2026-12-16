@@ -30,7 +30,7 @@ Open http://localhost:5174. Vite proxies API requests to port 8000. Compose appl
 
 ## Movies and shoot days
 
-Choose **New movie** and enter a title and first shoot date. Use **New sheet** inside the movie to start another day. It defaults to the day after the latest shoot date. In Locations, Cast and Contacts, select entries from the movie or add new ones. Each day keeps its own call times, assignments, scripts and schedule. The library combines entries from the movie’s remaining sheets, including unsaved drafts on this device.
+Choose **New movie** and enter a title and first shoot date. Use **New sheet** inside the movie and choose a shoot date to start another day. In Locations, Cast and Contacts, select entries from the movie or add new ones. Each day keeps its own call times, assignments, scripts and schedule. The library combines entries from the movie’s remaining sheets, including unsaved drafts on this device.
 
 Anyone who opens this interview demo can create, edit, publish or delete any saved sheet from any browser. The workspace is intended for fictional data. Use the date button to switch shoot days. Published share links freeze a version and exclude cast phone numbers, emails and scripts that were kept in the editor. The dashboard refreshes on navigation and browser focus. Unsynced edits stay local until saved.
 

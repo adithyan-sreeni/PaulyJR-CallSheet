@@ -27,6 +27,7 @@ import {
   RefreshCw,
   Check,
   ChevronLeft,
+  X,
 } from "lucide-react";
 import logo from "../../assets/brand/originals/pauly-jr-pictures-logo-youtube.jpg";
 import { api, basics, dayLabel, type Sheet } from "./data";
@@ -41,7 +42,6 @@ import {
   directory,
   load,
   newDraft,
-  nextDay,
   refreshBook,
   saveDraft,
   type SavedDay,
@@ -291,6 +291,7 @@ function MovieWorkspace({
   const date = activeDay?.body.shoot_date;
   const reason = fallback?.reason;
   const [editor, setEditor] = useState<{ day: string; tab: Tab }>();
+  const newSheetDialog = useRef<HTMLDialogElement>(null);
   const [busy, working] = useState(false),
     [msg, status] = useState("");
   const activeLocalId = activeDay?.localId;
@@ -391,7 +392,7 @@ function MovieWorkspace({
     run(async () => {
       try {
         await save();
-        status("Saved to Supabase.");
+        status("Saved!");
       } catch (e) {
         const reason = e instanceof Error ? e.message : "Connection failed.";
         status("Couldn’t sync changes. " + reason + " Use Save to retry.");
@@ -428,7 +429,7 @@ function MovieWorkspace({
   return (
     <>
       <main>
-        <div className="tools noprint">
+        <div className="tools sheet-tools noprint">
           <div className="library">
             <Link to="/" className="movies-back">
               <ChevronLeft /> Movies
@@ -447,12 +448,8 @@ function MovieWorkspace({
             {!preview && (
               <button
                 disabled={busy}
-                onClick={() => {
-                  const x = newDraft(s.title, nextDay(days), d.movie);
-                  setBook((b) => ({ drafts: [...b.drafts, x] }));
-                  setEditor({ day: x.localId, tab: "Locations" });
-                  selectDay(x);
-                }}
+                aria-haspopup="dialog"
+                onClick={() => newSheetDialog.current?.showModal()}
               >
                 <Plus />
                 New sheet
@@ -462,15 +459,6 @@ function MovieWorkspace({
               <Printer />
               <span>Print / PDF</span>
             </button>
-          </div>
-        </div>
-        <div className="titlebar">
-          <div className="crumb">
-            <span className="dot" />
-            {preview ? "Public preview" : "Call sheet"} <span>/</span>{" "}
-            {d.version ? "Version " + d.version : "Draft"}
-          </div>
-          <div className="buttons noprint">
             {!preview ? (
               <>
                 <button disabled={busy} onClick={() => edit("Locations")}>
@@ -645,6 +633,40 @@ function MovieWorkspace({
           anchor={anchor}
         />
       </main>
+      <dialog
+        className="new-movie noprint"
+        ref={newSheetDialog}
+        aria-labelledby="new-sheet-title"
+        onClose={(e) => e.currentTarget.querySelector("form")?.reset()}
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const date = String(new FormData(e.currentTarget).get("date"));
+            const draft = newDraft(s.title, date, d.movie);
+            newSheetDialog.current?.close();
+            setBook((b) => ({ drafts: [...b.drafts, draft] }));
+            setEditor({ day: draft.localId, tab: "Locations" });
+            selectDay(draft);
+          }}
+        >
+          <header>
+            <h2 id="new-sheet-title">New call sheet</h2>
+            <button
+              type="button"
+              aria-label="Cancel"
+              onClick={() => newSheetDialog.current?.close()}
+            >
+              <X />
+            </button>
+          </header>
+          <label className="field">
+            <span>Shoot date</span>
+            <input type="date" name="date" autoFocus required />
+          </label>
+          <button className="dark">Create sheet</button>
+        </form>
+      </dialog>
       {tab && (
         <div className="overlay">
           <Editor

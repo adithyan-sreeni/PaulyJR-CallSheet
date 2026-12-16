@@ -90,17 +90,6 @@ export function defaultDay(days: Draft[]): { day?: Draft; reason?: string } {
   return { day, reason: day ? "No shoot days have details yet." : undefined };
 }
 
-export function nextDay(drafts: Draft[]) {
-  const latest = drafts
-    .map((d) => d.body.shoot_date)
-    .sort()
-    .at(-1);
-  if (!latest) return fresh().shoot_date;
-  const date = new Date(latest + "T00:00:00Z");
-  date.setUTCDate(date.getUTCDate() + 1);
-  return date.toISOString().slice(0, 10);
-}
-
 // Keep one reusable copy per stable ID. Daily call times and assignments stay on each sheet.
 export function libraryFor(sheets: Library[]): Library {
   function unique<T extends { id: string; name: string }>(items: T[]) {

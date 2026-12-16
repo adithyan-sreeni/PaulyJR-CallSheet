@@ -36,7 +36,6 @@ export function DayPicker({
         className="day-picker"
         disabled={disabled}
         aria-haspopup="dialog"
-        aria-label="Choose shoot date"
         onClick={() => {
           dialog.current?.showModal();
           dialog.current
@@ -45,7 +44,7 @@ export function DayPicker({
         }}
       >
         <CalendarDays />
-        {dateLabel(date)}
+        {date ? `Call sheet for ${dateLabel(date)}` : "Choose shoot date"}
         <ChevronDown />
       </button>
       <dialog ref={dialog} className="day-dialog" aria-labelledby="day-title">

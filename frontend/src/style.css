@@ -95,7 +95,6 @@ textarea:focus-visible {
 .meta,
 .buttons,
 .library,
-.crumb,
 .call span,
 .panel-head,
 .storage small {
@@ -131,7 +130,6 @@ main {
 }
 .tools,
 .storage,
-.titlebar,
 .editor header,
 .editor footer {
   display: flex;
@@ -146,23 +144,9 @@ main {
 .library {
   min-width: 0;
 }
-.titlebar {
-  padding: 22px 0 12px;
-}
-.crumb {
-  font-size: 14px;
-  font-weight: 600;
-  color: #535450;
-}
-.crumb span:not(.dot) {
-  color: #aaa;
-}
-.dot {
-  width: 9px;
-  height: 9px;
-  background: #ffd50d;
-  border: 1px solid #bd9b00;
-  border-radius: 50%;
+.sheet-tools {
+  flex-wrap: wrap;
+  margin-bottom: 12px;
 }
 .summary {
   background: white;
@@ -525,8 +509,7 @@ aside select {
     grid-template-columns: 1fr;
   }
   .tools,
-  .storage,
-  .titlebar {
+  .storage {
     flex-wrap: wrap;
   }
   .tools {
@@ -579,7 +562,6 @@ aside select {
   .overlay,
   .tools,
   .storage,
-  .titlebar,
   .filters,
   .panel select {
     display: none !important;
