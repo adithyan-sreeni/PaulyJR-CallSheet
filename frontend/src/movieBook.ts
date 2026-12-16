@@ -1,4 +1,4 @@
-import { api, fresh, id, type Sheet } from "./data";
+import { api, fresh, id, todayInIndia, type Sheet } from "./data";
 
 export type Draft = {
   localId: string;
@@ -11,7 +11,7 @@ export type Draft = {
   saved?: string;
   share?: string;
 };
-export type Book = { active: string; drafts: Draft[] };
+export type Book = { drafts: Draft[] };
 export type Library = Pick<Sheet, "cast" | "locations" | "contacts">;
 
 export function newDraft(
@@ -43,7 +43,45 @@ export function load(): Book {
   } catch {
     /* Storage may be unavailable in private browsing. */
   }
-  return { active: "", drafts: [] };
+  return { drafts: [] };
+}
+
+function hasContent(s: Sheet) {
+  return Boolean(
+    (s.general_call && s.general_call !== "06:00") ||
+    s.rain_note?.trim() ||
+    s.schedule.some(
+      (entry) => entry.description.trim() || entry.number.trim() || entry.script.trim(),
+    ) ||
+    s.cast.some((person) => person.name.trim() || person.character.trim()) ||
+    s.contacts.some(
+      (contact) => contact.name.trim() || contact.role.trim() || contact.phone.trim(),
+    ) ||
+    s.locations.some(
+      (place) =>
+        place.lat != null ||
+        [
+          place.name, place.address, place.landmark, place.reporting, place.map_url,
+          place.parking, place.parking_url, place.contact_id, place.emergency_id,
+        ].some((value) => value?.trim()),
+    ),
+  );
+}
+
+export function defaultDay(days: Draft[]): { day?: Draft; reason?: string } {
+  const today = todayInIndia();
+  const sorted = days.slice().sort((a, b) => b.body.shoot_date.localeCompare(a.body.shoot_date));
+  const current = sorted.find((day) => day.body.shoot_date === today && hasContent(day.body));
+  if (current) return { day: current };
+  const latest = sorted.find((day) => day.body.shoot_date && hasContent(day.body));
+  if (latest) {
+    return {
+      day: latest,
+      reason: "It’s the latest shoot day with details. Today has no filled-in sheet.",
+    };
+  }
+  const day = sorted.find((day) => day.body.shoot_date === today) ?? sorted[0];
+  return { day, reason: day ? "No shoot days have details yet." : undefined };
 }
 
 export function nextDay(drafts: Draft[]) {

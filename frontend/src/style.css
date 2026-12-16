@@ -286,6 +286,9 @@ main {
   display: block;
   color: #64665f;
   font-size: 12px;
+}
+.row small,
+.contact small {
   text-transform: capitalize;
 }
 .row b,
@@ -380,6 +383,14 @@ main {
 .notice {
   padding: 16px 20px;
 }
+.removal-toast {
+  position: fixed;
+  top: 80px;
+  right: 18px;
+  z-index: 5;
+  box-shadow: 0 8px 22px #0002;
+}
+.editor footer .notice { padding: 8px 12px; }
 .publish p {
   margin: 4px 0 10px;
 }
@@ -683,6 +694,8 @@ aside select {
 }
 .day-dialog h2 { font-size: 22px; font-weight: 700; letter-spacing: -.035em; }
 .day-dialog p, .day-options small { color: #5c5c57; font-size: 14px; overflow-wrap: anywhere; }
+.confirm-removal { padding: 16px 21px; }
+.confirm-removal p { margin: 0 0 12px; }
 .day-dialog header button, .toggle-chat { width: 44px; flex-shrink: 0; padding: 10px; }
 .day-options { padding: 12px; overflow-y: auto; max-height: min(60dvh, 480px); }
 .day-options button {

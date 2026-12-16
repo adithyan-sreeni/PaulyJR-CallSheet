@@ -2,6 +2,7 @@ import { useState, useRef, useEffect, type ReactNode } from "react";
 import { useForm } from "react-hook-form";
 import { libraryFor, type Draft, type Library } from "./movieBook";
 import { LocationPicker } from "./LocationPicker";
+import { ConfirmRemoval } from "./ConfirmRemoval";
 import { Plus, Trash2, X } from "lucide-react";
 import {
   actor,
@@ -74,6 +75,7 @@ export type Tab = (typeof tabs)[number];
 export function Editor({
   s,
   set,
+  saveRemoval,
   close,
   initial,
   guest,
@@ -87,6 +89,7 @@ export function Editor({
   savedId?: string;
   s: Sheet;
   set: (v: Sheet) => void;
+  saveRemoval: (v: Sheet) => Promise<void>;
   close: () => void;
   initial: Tab;
 }) {
@@ -151,6 +154,17 @@ export function Editor({
     dialog.current?.showModal();
   }, []);
   const [tab, select] = useState<Tab>(initial);
+  const [removal, askRemoval] = useState<{
+    item: string;
+    body: Sheet;
+    detail?: string;
+  }>();
+  const [removed, setRemoved] = useState<{ item: string }>();
+  useEffect(() => {
+    if (!removed) return;
+    const timer = setTimeout(() => setRemoved(undefined), 6000);
+    return () => clearTimeout(timer);
+  }, [removed]);
   const { register } = useForm({
     defaultValues: {
       shoot_date: s.shoot_date,
@@ -186,14 +200,12 @@ export function Editor({
       ],
       (x) => cb(Number(x)),
     );
-  const remove = (fn: () => void) => (
+  const remove = (item: string, nextBody: () => Sheet, detail?: string) => (
     <button
       type="button"
       className="icon-btn"
-      aria-label="Remove entry"
-      onClick={() => {
-        if (confirm("Remove this entry?")) fn();
-      }}
+      aria-label={"Remove " + item}
+      onClick={() => askRemoval({ item, body: nextBody(), detail })}
     >
       <Trash2 size={16} />
     </button>
@@ -253,12 +265,10 @@ export function Editor({
                 <article key={e.id}>
                   <header>
                     <b>{e.description || "New schedule entry"}</b>
-                    {remove(() =>
-                      upd(
-                        "schedule",
-                        s.schedule.filter((x) => x.id !== e.id),
-                      ),
-                    )}
+                    {remove("entry", () => ({
+                      ...s,
+                      schedule: s.schedule.filter((x) => x.id !== e.id),
+                    }))}
                   </header>
                   <div className="fields">
                     {choose(
@@ -396,8 +406,9 @@ export function Editor({
               <article key={a.id}>
                 <header>
                   <b>{a.name || "New cast member"}</b>
-                  {remove(() =>
-                    set({
+                  {remove(
+                    "cast member",
+                    () => ({
                       ...s,
                       cast: s.cast.filter((c) => c.id !== a.id),
                       schedule: s.schedule.map((e) => ({
@@ -405,6 +416,7 @@ export function Editor({
                         cast_ids: e.cast_ids.filter((c) => c !== a.id),
                       })),
                     }),
+                    "This also removes their assignments from this sheet’s schedule.",
                   )}
                 </header>
                 <div className="fields">
@@ -488,17 +500,14 @@ export function Editor({
                       </button>
                     ))}
                   {p.id !== s.primary_location_id &&
-                    remove(() =>
-                      set({
-                        ...s,
-                        locations: s.locations.filter((l) => l.id !== p.id),
-                        schedule: s.schedule.map((e) => ({
-                          ...e,
-                          location_id:
-                            e.location_id === p.id ? "" : e.location_id,
-                        })),
-                      }),
-                    )}
+                    remove("location", () => ({
+                      ...s,
+                      locations: s.locations.filter((l) => l.id !== p.id),
+                      schedule: s.schedule.map((e) => ({
+                        ...e,
+                        location_id: e.location_id === p.id ? "" : e.location_id,
+                      })),
+                    }))}
                 </header>
                 <div className="fields">
                   {(
@@ -536,18 +545,15 @@ export function Editor({
               <article key={c.id}>
                 <header>
                   <b>{c.name || "New contact"}</b>
-                  {remove(() =>
-                    set({
-                      ...s,
-                      contacts: s.contacts.filter((x) => x.id !== c.id),
-                      locations: s.locations.map((p) => ({
-                        ...p,
-                        contact_id: p.contact_id === c.id ? "" : p.contact_id,
-                        emergency_id:
-                          p.emergency_id === c.id ? "" : p.emergency_id,
-                      })),
-                    }),
-                  )}
+                  {remove("contact", () => ({
+                    ...s,
+                    contacts: s.contacts.filter((x) => x.id !== c.id),
+                    locations: s.locations.map((p) => ({
+                      ...p,
+                      contact_id: p.contact_id === c.id ? "" : p.contact_id,
+                      emergency_id: p.emergency_id === c.id ? "" : p.emergency_id,
+                    })),
+                  }))}
                 </header>
                 <div className="fields">
                   {input("Name", c.name, (v) =>
@@ -576,7 +582,9 @@ export function Editor({
       </section>
       <footer>
         <small>
-          {guest
+          {removed ? (
+            <span className="notice" role="status">Removed {removed.item}.</span>
+          ) : guest
             ? "Closing saves your edits for everyone."
             : "Closing saves changes. Production contacts are public."}
         </small>
@@ -584,6 +592,17 @@ export function Editor({
           Done
         </button>
       </footer>
+      {removal && (
+        <ConfirmRemoval
+          title={"Remove " + removal.item}
+          detail={removal.detail}
+          close={() => askRemoval(undefined)}
+          confirm={async () => {
+            await saveRemoval(removal.body);
+            setRemoved({ item: removal.item });
+          }}
+        />
+      )}
     </dialog>
   );
 }

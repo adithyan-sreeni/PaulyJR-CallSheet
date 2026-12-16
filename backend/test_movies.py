@@ -73,7 +73,7 @@ class Movies(unittest.IsolatedAsyncioTestCase):
         records = self.answer.await_args.args[1]
         self.assertEqual([r[0] for r in records], ["current", str(self.second["id"])])
         tools = SheetTools(records)
-        self.assertIn("08:15", tools.get_sheet_details()[0]["excerpt"])
+        self.assertIn("8:15 AM IST", tools.get_sheet_details()[0]["excerpt"])
         self.assertNotIn("private", str(tools.get_cast()))
         link = main.publish(self.first["id"], main.Version(version=1), self.auth)
         await main.shared_ask(link["share_id"], Question(question="Who is due?"))
@@ -113,6 +113,43 @@ class Movies(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("private", str(records))
         with self.assertRaises(HTTPException):
             main.delete(self.first["id"], None)
+
+    async def test_movie_schedule_distinguishes_empty_missing_and_populated_days(self):
+        normal = self.sheet.model_dump(mode="json")
+        normal["schedule"] = [
+            {"id": "meal", "kind": "meal", "time": "13:00", "description": "Lunch"}
+        ]
+        main.update(self.first["id"], main.Update(version=1, body=normal), self.auth)
+        empty = self.sheet.model_dump(mode="json")
+        empty["shoot_date"] = "2026-12-16"
+        empty["cast"] = []
+        empty["locations"] = [{"id": "jetty"}]
+        auth = "Bearer " + self.second["edit_key"]
+        main.update(self.second["id"], main.Update(version=1, body=empty), auth)
+        question = EditorQuestion(
+            question="What is scheduled on 16 December?",
+            current=None,
+            scope="movie",
+            anchor_id=self.first["id"],
+        )
+        await main.editor_ask(question, self.auth)
+        tools = SheetTools(self.answer.await_args.args[1], movie_scope=True)
+
+        result = tools.get_schedule(shoot_date="2026-12-16")
+        self.assertEqual(result["status"], "empty_schedule")
+        self.assertEqual(result["message"], "Nothing is scheduled yet for 16 December 2026.")
+        source = tools.sources[result["sheets"][0]["source"] - 1]
+        self.assertEqual(source["sheet"], str(self.second["id"]))
+        self.assertEqual(source["label"], "Shoot day 2")
+        self.assertEqual(source["anchor"], "sheet-summary")
+        self.assertIn("General call 6:00 AM IST · Primary location pending", source["text"])
+        self.assertIn("Schedule entries 0 · Cast 0 · Contacts 0", source["text"])
+        self.assertEqual(tools.get_schedule(shoot_date="2026-12-29")["status"], "no_sheet")
+        self.assertEqual(tools.get_schedule(shoot_date="2026-12-15")[0]["entry"], "Lunch")
+        self.assertIn("No matches", tools.get_schedule("director", shoot_date="2026-12-15")["message"])
+        self.assertNotIn(
+            "status", tools.get_schedule(film="Another Film", shoot_date="2026-12-15")
+        )
 
     def test_unfinished_day_autosaves_without_publishing(self):
         data = self.sheet.model_dump(mode="json")

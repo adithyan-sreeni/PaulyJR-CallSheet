@@ -12,6 +12,7 @@ import {
   Route,
   useNavigate,
   useParams,
+  useLocation,
   Link,
   Navigate,
 } from "react-router-dom";
@@ -28,13 +29,15 @@ import {
   ChevronLeft,
 } from "lucide-react";
 import logo from "../../assets/brand/originals/pauly-jr-pictures-logo-youtube.jpg";
-import { api, basics, type Sheet } from "./data";
+import { api, basics, dayLabel, type Sheet } from "./data";
 import { Editor, type Tab } from "./Editor";
 import { Assistant } from "./Assistant";
-import { SheetView } from "./SheetView";
+import { scheduleFilters, SheetView, type ScheduleFilter } from "./SheetView";
 import { Movies } from "./Movies";
 import { DayPicker } from "./DayPicker";
+import { ConfirmRemoval } from "./ConfirmRemoval";
 import {
+  defaultDay,
   directory,
   load,
   newDraft,
@@ -114,6 +117,7 @@ function Shared() {
 function Workspace() {
   const { movieId } = useParams();
   const navigate = useNavigate();
+  const { search, hash, state } = useLocation();
   const [book, setBook] = useState<Book>(load),
     [disk, setDisk] = useState(true);
   const latestBook = useRef(book);
@@ -121,6 +125,8 @@ function Workspace() {
   const [sync, setSync] = useState<"loading" | "offline" | "ready">("loading");
   const [creating, setCreating] = useState(false);
   const [warning, setWarning] = useState("");
+  const [removedMessage, setRemovedMessage] = useState("");
+  const removedIds = useRef(new Set<string>());
   useEffect(() => {
     let live = true;
     let fetching = false;
@@ -146,7 +152,7 @@ function Workspace() {
         );
         if (live) {
           if (document.querySelector("dialog.editor[open]")) return;
-          setCatalog(rows);
+          setCatalog(rows.filter((row) => !removedIds.current.has(row.id)));
           if (updates.some(Boolean))
             setBook((b) => ({
               ...b,
@@ -188,8 +194,17 @@ function Workspace() {
   const serverId = days.find((d) => d.movie_id)?.movie_id;
   useEffect(() => {
     if (serverId && movieId !== serverId)
-      navigate("/movies/" + serverId, { replace: true });
-  }, [movieId, serverId, navigate]);
+      navigate(
+        { pathname: "/movies/" + serverId, search, hash },
+        { replace: true, state },
+      );
+  }, [movieId, serverId, navigate, search, hash, state]);
+
+  useEffect(() => {
+    if (!removedMessage) return;
+    const timer = setTimeout(() => setRemovedMessage(""), 6000);
+    return () => clearTimeout(timer);
+  }, [removedMessage]);
 
   useEffect(() => {
     latestBook.current = book;
@@ -212,8 +227,10 @@ function Workspace() {
     } finally {
       setCreating(false);
     }
-    setBook((b) => ({ active: d.localId, drafts: [...b.drafts, d] }));
-    navigate("/movies/" + (d.movie_id ?? d.movie));
+    setBook((b) => ({ drafts: [...b.drafts, d] }));
+    navigate(
+      "/movies/" + (d.movie_id ?? d.movie) + "?day=" + (d.id ?? d.localId),
+    );
   }
   const notice = !disk
     ? "Browser storage unavailable. Edit keys may be lost on refresh."
@@ -226,6 +243,11 @@ function Workspace() {
       {notice && (
         <div className="sync-warning noprint" role="alert">
           {notice}
+        </div>
+      )}
+      {removedMessage && (
+        <div className="notice removal-toast noprint" role="status">
+          {removedMessage}
         </div>
       )}
       {!movie ? (
@@ -248,13 +270,17 @@ function Workspace() {
         <MovieWorkspace
           key={movie}
           days={days}
-          book={book}
           setBook={setBook}
+          loading={sync === "loading"}
           disk={disk}
           onSaved={() => setWarning("")}
-          onRemoved={(id) =>
-            setCatalog((rows) => rows.filter((row) => row.id !== id))
-          }
+          onRemoved={(id) => {
+            if (id) {
+              removedIds.current.add(id);
+              setCatalog((rows) => rows.filter((row) => row.id !== id));
+            }
+            setRemovedMessage("Sheet deleted.");
+          }}
         />
       )}
     </>
@@ -263,26 +289,75 @@ function Workspace() {
 
 function MovieWorkspace({
   days,
-  book,
   setBook,
+  loading,
   disk,
   onSaved,
   onRemoved,
 }: {
   days: Draft[];
-  book: Book;
   setBook: Dispatch<SetStateAction<Book>>;
+  loading: boolean;
   disk: boolean;
   onSaved: () => void;
-  onRemoved: (id: string) => void;
+  onRemoved: (id?: string) => void;
 }) {
-  const [tab, setTab] = useState<Tab | null>(null),
-    [preview, showPreview] = useState(false),
-    [busy, working] = useState(false),
+  const url = useLocation();
+  const navigate = useNavigate();
+  const params = new URLSearchParams(url.search);
+  const requestedDay = params.get("day");
+  const preview = params.get("preview") === "1";
+  const requestedFilter = params.get("filter") ?? "";
+  const filter = Object.hasOwn(scheduleFilters, requestedFilter)
+    ? (requestedFilter as ScheduleFilter)
+    : "all";
+  const selected = days.find(
+    (day) => day.id === requestedDay || day.localId === requestedDay,
+  );
+  const missingDay = !selected && requestedDay !== null;
+  const fallback = !selected && !loading ? defaultDay(days) : undefined;
+  const activeDay = selected ?? fallback?.day;
+  const dayId = activeDay?.id ?? activeDay?.localId;
+  const date = activeDay?.body.shoot_date;
+  const reason = fallback?.reason;
+  const [editor, setEditor] = useState<{ day: string; tab: Tab }>();
+  const [busy, working] = useState(false),
     [msg, status] = useState("");
-  const d =
-    days.find((x) => x.localId === book.active) ?? days[days.length - 1];
-  if (!d) return <Navigate to="/" replace />;
+  const [confirmDelete, setConfirmDelete] = useState<string>();
+  const activeLocalId = activeDay?.localId;
+  const tab = !preview && editor?.day === activeLocalId ? editor?.tab : undefined;
+
+  useEffect(() => {
+    if (!dayId || requestedDay === dayId) return;
+    const next = new URLSearchParams(url.search);
+    next.set("day", dayId);
+    const shown = date ? dayLabel(date) : "the available sheet";
+    const notice = missingDay
+      ? `That shoot day is unavailable. Showing ${shown}.`
+      : reason
+        ? `Showing ${shown}. ${reason}`
+        : url.state?.dayNotice;
+    navigate(
+      { search: next.toString(), hash: url.hash },
+      { replace: true, state: { dayNotice: notice } },
+    );
+  }, [date, dayId, missingDay, navigate, reason, requestedDay, url]);
+
+  useEffect(() => {
+    setEditor((open) => (!preview && open?.day === activeLocalId ? open : undefined));
+    setConfirmDelete((open) => (!preview && open === activeLocalId ? open : undefined));
+    status("");
+  }, [activeLocalId, preview]);
+
+  if (!activeDay) {
+    return loading ? (
+      <main><p role="status">Opening shoot day…</p></main>
+    ) : (
+      <Navigate to="/" replace />
+    );
+  }
+  const d = activeDay;
+  const activeId = d.id ?? d.localId;
   const s = d.body;
   const anchor = days.find((x) => x.id && x.edit_key) ?? days.find((x) => x.id);
   const guest = !!d.id && !d.edit_key;
@@ -298,9 +373,28 @@ function MovieWorkspace({
     }));
   }
   function edit(section: Tab) {
-    // Keep this shoot day selected if another browser saves a different one.
-    setBook((b) => ({ ...b, active: d.localId }));
-    setTab(section);
+    setEditor({ day: d.localId, tab: section });
+  }
+  function selectDay(day: Draft, replace = false) {
+    params.set("day", day.id ?? day.localId);
+    params.delete("filter");
+    navigate({ search: params.toString() }, { replace });
+  }
+  function showPreview(open: boolean) {
+    params.set("day", activeId);
+    if (open) params.set("preview", "1");
+    else params.delete("preview");
+    navigate({ search: params.toString() });
+  }
+  function changeFilter(next: ScheduleFilter) {
+    if (next === filter) return;
+    params.set("day", activeId);
+    if (next === "all") params.delete("filter");
+    else params.set("filter", next);
+    navigate(
+      { search: params.toString(), hash: window.location.hash },
+      { replace: true, state: url.state },
+    );
   }
   async function run(fn: () => Promise<void>) {
     if (busy) return;
@@ -314,14 +408,14 @@ function MovieWorkspace({
       working(false);
     }
   }
-  async function save() {
-    const next = await saveDraft(d, anchor);
+  async function save(body = d.body) {
+    const next = await saveDraft({ ...d, body }, anchor);
     patch(next);
     onSaved();
     return next;
   }
   function closeEditor() {
-    setTab(null);
+    setEditor(undefined);
     if (!dirty) return;
     run(async () => {
       try {
@@ -347,24 +441,16 @@ function MovieWorkspace({
     status("Read-only link ready.");
   }
   async function remove() {
-    if (
-      !confirm(
-        days.length === 1
-          ? "Delete this movie’s last sheet and its published links? This will also remove the movie."
-          : "Delete this sheet and all its published links?",
-      )
-    )
-      return;
     if (d.id) {
       await api("/sheets/" + d.id, "DELETE", undefined, d.edit_key);
-      onRemoved(d.id);
     }
-    const next = days.filter((x) => x !== d).at(-1);
+    const next = defaultDay(days.filter((x) => x !== d)).day;
     setBook((b) => ({
       drafts: b.drafts.filter((v) => v.localId !== d.localId),
-      active: next?.localId || "",
     }));
-    status("Sheet deleted.");
+    onRemoved(d.id);
+    if (next) selectDay(next, true);
+    else navigate("/", { replace: true });
   }
   const message = encodeURIComponent(
     s.title + " · " + s.shoot_date + "\n" + (d.share || ""),
@@ -382,8 +468,8 @@ function MovieWorkspace({
               active={d}
               disabled={busy || preview}
               select={(active) => {
-                setBook((b) => ({ ...b, active }));
-                status("");
+                const next = days.find((day) => day.localId === active);
+                if (next && next !== d) selectDay(next);
               }}
             />
           </div>
@@ -393,9 +479,9 @@ function MovieWorkspace({
                 disabled={busy}
                 onClick={() => {
                   const x = newDraft(s.title, nextDay(days), d.movie);
-                  setBook({ active: x.localId, drafts: [...book.drafts, x] });
-                  setTab("Locations");
-                  status("");
+                  setBook((b) => ({ drafts: [...b.drafts, x] }));
+                  setEditor({ day: x.localId, tab: "Locations" });
+                  selectDay(x);
                 }}
               >
                 <Plus />
@@ -501,6 +587,9 @@ function MovieWorkspace({
             )}
           </section>
         )}
+        {url.state?.dayNotice && (
+          <p className="notice noprint" role="status">{url.state.dayNotice}</p>
+        )}
         {msg && (
           <p className="notice noprint" role="status">
             {msg}
@@ -517,6 +606,8 @@ function MovieWorkspace({
           key={d.localId}
           s={s}
           edit={preview || busy ? undefined : edit}
+          filter={filter}
+          onFilterChange={changeFilter}
         />
         {!preview && (
           <div className="storage noprint">
@@ -574,7 +665,7 @@ function MovieWorkspace({
                 <button
                   aria-label="Delete sheet"
                   disabled={busy}
-                  onClick={() => run(remove)}
+                  onClick={() => setConfirmDelete(d.localId)}
                 >
                   <Trash2 />
                 </button>
@@ -590,6 +681,18 @@ function MovieWorkspace({
           anchor={guest ? d : anchor}
         />
       </main>
+      {!preview && confirmDelete === d.localId && (
+        <ConfirmRemoval
+          title="Delete sheet"
+          detail={
+            days.length === 1
+              ? "This also removes the movie and its published links."
+              : "This also removes this sheet’s published links."
+          }
+          confirm={remove}
+          close={() => setConfirmDelete(undefined)}
+        />
+      )}
       {tab && (
         <div className="overlay">
           <Editor
@@ -602,6 +705,9 @@ function MovieWorkspace({
             set={(body) => {
               patch({ body });
               status("");
+            }}
+            saveRemoval={async (body) => {
+              await save(body);
             }}
             close={closeEditor}
           />

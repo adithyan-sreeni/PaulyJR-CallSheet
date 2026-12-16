@@ -84,16 +84,19 @@ export const event = (): Entry => ({
   script: "",
   share_script: false,
 });
+export const todayInIndia = () =>
+  new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+
 export function fresh(sample = false): Sheet {
   const p = place(sample ? "Mattancherry waterfront" : "");
   const d: Sheet = {
     title: sample ? "The last ferry" : "Untitled shoot",
-    shoot_date: new Intl.DateTimeFormat("en-CA", {
-      timeZone: "Asia/Kolkata",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(new Date()),
+    shoot_date: todayInIndia(),
     general_call: "06:00",
     primary_location_id: p.id,
     locations: [p],

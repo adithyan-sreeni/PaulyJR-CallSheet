@@ -18,89 +18,94 @@ import {
   clock,
   dayLabel,
   maps,
+  todayInIndia,
   type Place,
   type Sheet,
 } from "./data";
 import type { Tab } from "./Editor";
 
+export const scheduleFilters = {
+  all: "All",
+  scenes: "Scenes",
+  "cast-calls": "Cast calls",
+} as const;
+export type ScheduleFilter = keyof typeof scheduleFilters;
+
 function Weather({ p, date }: { p: Place; date: string }) {
-  const [forecast, set] = useState("");
+  const [forecast, setForecast] = useState<string | null>();
+  const hasPin = p.lat != null && p.lon != null;
+  const past = Boolean(date && date < todayInIndia());
+  const host = past
+    ? "historical-forecast-api.open-meteo.com"
+    : "api.open-meteo.com";
   useEffect(() => {
+    if (!hasPin || !date) return;
     const ac = new AbortController();
-    set("");
-    if (p.lat != null && p.lon != null && date) {
-      const timer = setTimeout(() => ac.abort(), 8000);
-      const params = new URLSearchParams({
-        latitude: String(p.lat),
-        longitude: String(p.lon),
-        start_date: date,
-        end_date: date,
-        timezone: "Asia/Kolkata",
-        daily:
-          "temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code",
-      });
-      fetch("https://api.open-meteo.com/v1/forecast?" + params, {
-        signal: ac.signal,
+    let active = true;
+    const timer = setTimeout(() => ac.abort(), 8000);
+    const params = new URLSearchParams({
+      latitude: String(p.lat),
+      longitude: String(p.lon),
+      start_date: date,
+      end_date: date,
+      timezone: "Asia/Kolkata",
+      daily:
+        "temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code",
+    });
+    fetch("https://" + host + "/v1/forecast?" + params, { signal: ac.signal })
+      .then(async (response) => {
+        if (!response.ok) throw Error("Forecast unavailable");
+        const { daily } = await response.json();
+        const i = daily.time.indexOf(date);
+        const hi = daily.temperature_2m_max[i];
+        const lo = daily.temperature_2m_min[i];
+        const rain = daily.precipitation_probability_max?.[i];
+        const code = daily.weather_code[i];
+        if (![hi, lo, code].every(Number.isFinite)) throw Error("Missing forecast");
+        const condition =
+          code === 0 ? "Clear"
+          : code < 4 ? "Cloudy"
+          : code < 50 ? "Fog"
+          : code < 70 ? "Rain"
+          : code < 80 ? "Snow"
+          : code < 90 ? "Showers"
+          : "Thunderstorms";
+        if (active) {
+          const precipitation = Number.isFinite(rain) ? ` · ${rain}% chance of precipitation` : "";
+          setForecast(`${condition} · ${lo}–${hi} °C${precipitation}`);
+        }
       })
-        .then(async (r) => {
-          if (!r.ok) throw Error();
-          const { daily: d } = await r.json();
-          const hi = d.temperature_2m_max[0],
-            lo = d.temperature_2m_min[0],
-            rain = d.precipitation_probability_max[0],
-            code = d.weather_code[0];
-          if (![hi, lo, rain, code].every(Number.isFinite)) throw Error();
-          const condition =
-            code === 0
-              ? "Clear"
-              : code < 4
-                ? "Cloudy"
-                : code < 50
-                  ? "Fog"
-                  : code < 70
-                    ? "Rain"
-                    : code < 80
-                      ? "Snow"
-                      : code < 90
-                        ? "Showers"
-                        : "Thunderstorms";
-          set(
-            condition +
-              " · " +
-              lo +
-              "–" +
-              hi +
-              " °C · " +
-              rain +
-              "% rain · Updated " +
-              new Date().toLocaleTimeString("en-IN", {
-                timeZone: "Asia/Kolkata",
-                hour: "2-digit",
-                minute: "2-digit",
-              }) +
-              " IST",
-          );
-        })
-        .catch(() => {
-          if (!ac.signal.aborted) set("Forecast unavailable");
-        })
-        .finally(() => clearTimeout(timer));
-      ac.signal.addEventListener("abort", () => set("Forecast unavailable"), {
-        once: true,
-      });
-      return () => {
-        clearTimeout(timer);
-        ac.abort();
-      };
-    }
-    set("Forecast unavailable without a map pin");
-  }, [p.lat, p.lon, date]);
+      .catch(() => {
+        if (active) setForecast(null);
+      })
+      .finally(() => clearTimeout(timer));
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      ac.abort();
+    };
+  }, [p.lat, p.lon, date, hasPin, host]);
+
+  const label = date && new Date(date + "T12:00:00Z").toLocaleDateString("en-GB", {
+    weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC",
+  });
   return (
     <div className="weather">
       <CloudSun size={22} />
       <div>
         <strong>Weather</strong>
-        <small>{forecast || "Loading forecast…"}</small>
+        {!hasPin ? (
+          <small>Forecast unavailable without a map pin. Add a pin in the location editor.</small>
+        ) : !label ? (
+          <small>Set a shoot date to see the forecast.</small>
+        ) : past && forecast === null ? (
+          <small>Shoot day has passed · {label}</small>
+        ) : (
+          <>
+            <small>{past ? "Archived forecast for " : "Forecast for "}{label}</small>
+            <small>{forecast === undefined ? "Loading forecast…" : forecast ?? "Forecast unavailable"}</small>
+          </>
+        )}
         <a href="https://open-meteo.com/">Open-Meteo</a>
       </div>
     </div>
@@ -111,13 +116,19 @@ export function SheetView({
   s,
   edit,
   shared = false,
+  filter: controlledFilter,
+  onFilterChange,
 }: {
   s: Sheet;
   edit?: (t: Tab) => void;
   shared?: boolean;
+  filter?: ScheduleFilter;
+  onFilterChange?: (filter: ScheduleFilter) => void;
 }) {
-  const [filter, setFilter] = useState("All"),
+  const [localFilter, setLocalFilter] = useState<ScheduleFilter>("all"),
     [locId, location] = useState("");
+  const filter = controlledFilter ?? localFilter;
+  const setFilter = onFilterChange ?? setLocalFilter;
   useEffect(() => {
     // A citation can point to a location or timeline row hidden by the current filter.
     function revealSource() {
@@ -125,7 +136,7 @@ export function SheetView({
       if (anchor.startsWith("location-"))
         location(anchor.slice("location-".length));
       else if (anchor.startsWith("event-") || anchor.startsWith("cast-"))
-        setFilter("All");
+        setFilter("all");
       else return;
       requestAnimationFrame(() =>
         document.getElementById(anchor)?.scrollIntoView(),
@@ -133,7 +144,7 @@ export function SheetView({
     }
     window.addEventListener("hashchange", revealSource);
     return () => window.removeEventListener("hashchange", revealSource);
-  }, []);
+  }, [setFilter]);
   const primary =
     s.locations.find((l) => l.id === s.primary_location_id) || s.locations[0];
   const p = s.locations.find((l) => l.id === locId) || primary;
@@ -176,6 +187,9 @@ export function SheetView({
     (a, b) =>
       a.day - b.day || a.time.localeCompare(b.time) || a.id.localeCompare(b.id),
   );
+  function visibleInFilter(row: (typeof rows)[number]) {
+    return filter === "all" || row.kind === (filter === "scenes" ? "scene" : "cast");
+  }
   return (
     <>
       <div className="summary" id="sheet-summary">
@@ -208,28 +222,20 @@ export function SheetView({
               {pencil("Schedule")}
             </div>
             <div className="filters noprint">
-              {["All", "Scenes", "Cast calls"].map((f) => (
+              {(Object.keys(scheduleFilters) as ScheduleFilter[]).map((f) => (
                 <button
                   key={f}
                   aria-pressed={filter === f}
                   onClick={() => setFilter(f)}
                 >
-                  {f}
+                  {scheduleFilters[f]}
                 </button>
               ))}
             </div>
             <div className="timeline">
               {rows.map((r) => (
                 <div
-                  className={
-                    "row " +
-                    (filter === "All" ||
-                    (filter === "Scenes"
-                      ? r.kind === "scene"
-                      : r.kind === "cast")
-                      ? ""
-                      : "filtered")
-                  }
+                  className={visibleInFilter(r) ? "row" : "row filtered"}
                   key={r.id}
                   id={r.id}
                 >
@@ -261,11 +267,9 @@ export function SheetView({
                 </div>
               ))}
             </div>
-            {!rows.some(
-              (r) =>
-                filter === "All" ||
-                (filter === "Scenes" ? r.kind === "scene" : r.kind === "cast"),
-            ) && <p className="pad noprint">No entries in this view.</p>}
+            {!rows.some(visibleInFilter) && (
+              <p className="pad noprint">No entries in this view.</p>
+            )}
           </section>
           <section className="panel">
             <div className="panel-head">
@@ -329,7 +333,7 @@ export function SheetView({
                 )}
               </div>
             ))}
-            <Weather p={p} date={s.shoot_date} />
+            <Weather key={JSON.stringify([p.lat, p.lon, s.shoot_date])} p={p} date={s.shoot_date} />
           </section>
           <section className="panel">
             <div className="panel-head">

@@ -1,7 +1,7 @@
 """One read-only collection of call-sheet tools per assistant request."""
 
 import re
-from datetime import date, timedelta
+from datetime import date, time, timedelta
 from itertools import islice
 from typing import NamedTuple
 
@@ -33,6 +33,10 @@ def when(sheet, entry):
         return f"{entry['time']} IST (shoot date pending)"
     day = date.fromisoformat(sheet["shoot_date"]) + timedelta(days=entry["day_offset"])
     return f"{day} {entry['time']} IST"
+
+
+def date_label(day):
+    return f"{day.day} {day:%B %Y}"
 
 
 def venue(sheet, location_id=""):
@@ -100,9 +104,16 @@ def forecast(place, day):
 
 
 class SheetTools:
-    def __init__(self, sheets):
+    def __init__(self, sheets, *, movie_scope=False):
         self.sheets = [SheetRecord(*record) for record in sheets]
         self.sources = []
+        self.missing_dates = set()
+        dates = sorted(
+            {sheet["shoot_date"] for _, _, sheet in self.sheets if sheet["shoot_date"]}
+        )
+        self.day_numbers = (
+            {day: i for i, day in enumerate(dates, 1)} if movie_scope else {}
+        )
 
     def registered(self):
         return [
@@ -170,24 +181,63 @@ class SheetTools:
             "available": alternatives,
         }
 
+    def _sheet_details(self, sheet):
+        primary = venue(sheet)
+        location = primary.get("name") or primary.get("address") or "pending"
+        call = "pending"
+        if sheet["general_call"]:
+            clock = time.fromisoformat(sheet["general_call"])
+            call = clock.strftime("%I:%M %p").lstrip("0") + " IST"
+        number = self.day_numbers.get(sheet["shoot_date"])
+        return Entry(
+            "sheet-summary",
+            f"Shoot day {number}" if number else "Shoot day",
+            f"General call {call} · Primary location {location} · "
+            f"Schedule entries {len(sheet['schedule'])} · Cast {len(sheet['cast'])} · "
+            f"Contacts {len(sheet['contacts'])}",
+        )
+
+    def _missing_sheet(self, shoot_date):
+        try:
+            day = date.fromisoformat(shoot_date)
+        except ValueError:
+            return {"message": "No matching sheet. Use an ISO shoot date (YYYY-MM-DD)."}
+        if any(record.body["shoot_date"] == day.isoformat() for record in self.sheets):
+            return {"message": "No sheets match the movie filter for this date."}
+        label = date_label(day)
+        self.missing_dates.add(label)
+        return {
+            "status": "no_sheet",
+            "message": f"No sheet for {label} in the selected sheets.",
+        }
+
     def get_sheet_details(self, film: str = "", shoot_date: str = ""):
-        """Read the selected movie’s shoot dates, title, general call times and primary reporting locations."""
-
-        def entries(sheet):
-            primary = venue(sheet).get("name") or "pending"
-            call = (
-                sheet["general_call"] + " IST" if sheet["general_call"] else "pending"
-            )
-            yield Entry(
-                "sheet-summary",
-                "Shoot day",
-                f"General call {call} · Primary location {primary}",
-            )
-
-        return self._find(entries, "", film, shoot_date)
+        """Read shoot dates, day numbers, general calls, primary locations and row counts, including empty sheets."""
+        result = self._find(
+            lambda sheet: (self._sheet_details(sheet),), "", film, shoot_date
+        )
+        if shoot_date and isinstance(result, dict) and not result.get("results"):
+            return self._missing_sheet(shoot_date)
+        return result
 
     def get_schedule(self, query: str = "", film: str = "", shoot_date: str = ""):
-        """Find events, cast and venues by scene, actor, character, place or activity. Leave shoot_date empty to search all available days. Empty query includes meals, breaks, moves and wrap."""
+        """Find events by date, scene, actor, place or activity. Empty query lists the schedule. Reports an empty schedule or missing sheet separately."""
+
+        records = list(self._sheets(film, shoot_date))
+        if not records and shoot_date:
+            return self._missing_sheet(shoot_date)
+        if records and not any(record.body["schedule"] for record in records):
+            dates = {record.body["shoot_date"] for record in records}
+            day = next(iter(dates)) if len(dates) == 1 else ""
+            label = date_label(date.fromisoformat(day)) if day else "the selected sheets"
+            return {
+                "status": "empty_schedule",
+                "message": f"Nothing is scheduled yet for {label}.",
+                "sheets": [
+                    self._cite(record, self._sheet_details(record.body))
+                    for record in records[:12]
+                ],
+            }
 
         def entries(sheet):
             for event in timeline(sheet):

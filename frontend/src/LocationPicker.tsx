@@ -13,7 +13,9 @@ if (key) {
   setOptions({ key, v: "weekly", region: "IN" });
 }
 const kochi = { lat: 9.97, lng: 76.27 };
-type Selection = Pick<Place, "name" | "address" | "map_url" | "lat" | "lon">;
+type Pin = Pick<Place, "map_url" | "lat" | "lon">;
+type PlaceDetails = Pick<Place, "name" | "address">;
+type Selection = Pin & Partial<PlaceDetails>;
 
 export function LocationPicker({
   place,
@@ -25,6 +27,7 @@ export function LocationPicker({
   const host = useRef<HTMLDivElement>(null);
   const live = useRef({ place, onPick });
   const pin = useRef<google.maps.marker.AdvancedMarkerElement | null>(null);
+  const selection = useRef(0);
   const [message, setMessage] = useState("");
   // Google dispatches events outside React. Use the current draft when a lookup finishes.
   useLayoutEffect(() => {
@@ -39,7 +42,6 @@ export function LocationPicker({
     const container = host.current;
     if (!key || !container) return;
     let active = true;
-    let selection = 0;
     let listener: google.maps.MapsEventListener | undefined;
     const failed =
       "Map search is unavailable. Enter the location details manually.";
@@ -76,8 +78,20 @@ export function LocationPicker({
       const marker = new AdvancedMarkerElement({ map, position });
       pin.current = marker;
 
+      function pickPin(next: Pin, details: PlaceDetails) {
+        // Read the current fields after the lookup in case the user kept typing.
+        const { place, onPick } = live.current;
+        onPick({
+          ...next,
+          ...(!place.name.trim() && details.name ? { name: details.name } : {}),
+          ...(!place.address.trim() && details.address
+            ? { address: details.address }
+            : {}),
+        });
+      }
+
       async function choose(result: google.maps.places.Place) {
-        const request = ++selection;
+        const request = ++selection.current;
         try {
           await result.fetchFields({
             fields: [
@@ -87,25 +101,26 @@ export function LocationPicker({
               "googleMapsURI",
             ],
           });
-          if (!active || request !== selection) return;
+          if (!active || request !== selection.current) return;
           if (!result.location) throw Error();
           const { lat, lng } = result.location.toJSON();
           marker.position = result.location;
           map.setCenter(result.location);
           map.setZoom(16);
-          live.current.onPick({
-            name:
-              result.displayName ||
-              result.formattedAddress ||
-              "Pinned location",
-            address: result.formattedAddress || "",
-            lat,
-            lon: lng,
-            map_url: result.googleMapsURI || maps("", lat + "," + lng),
-          });
+          pickPin(
+            {
+              lat,
+              lon: lng,
+              map_url: result.googleMapsURI || maps("", lat + "," + lng),
+            },
+            {
+              name: result.displayName || result.formattedAddress || "Pinned location",
+              address: result.formattedAddress || "",
+            },
+          );
           setMessage("");
         } catch {
-          if (active && request === selection) setMessage(failed);
+          if (active && request === selection.current) setMessage(failed);
         }
       }
       search.addEventListener("gmp-select", (event) => {
@@ -125,16 +140,13 @@ export function LocationPicker({
             event.stop();
             void choose(new GooglePlace({ id: event.placeId }));
           } else if (event.latLng) {
-            ++selection;
+            ++selection.current;
             const { lat, lng } = event.latLng.toJSON();
             marker.position = event.latLng;
-            live.current.onPick({
-              name: "Pinned location",
-              address: "",
-              lat,
-              lon: lng,
-              map_url: maps("", lat + "," + lng),
-            });
+            pickPin(
+              { lat, lon: lng, map_url: maps("", lat + "," + lng) },
+              { name: "Pinned location", address: "" },
+            );
             setMessage(
               "Pin selected. Enter the location name and address above.",
             );
@@ -181,9 +193,8 @@ export function LocationPicker({
         <button
           type="button"
           onClick={() => {
+            ++selection.current;
             onPick({
-              name: place.name,
-              address: place.address,
               map_url: "",
               lat: null,
               lon: null,
