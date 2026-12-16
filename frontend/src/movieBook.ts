@@ -6,13 +6,14 @@ export type Draft = {
   movie_id?: string;
   body: Sheet;
   id?: string;
-  edit_key?: string;
+  legacyPublic?: boolean;
   version?: number;
   saved?: string;
   share?: string;
 };
 export type Book = { drafts: Draft[] };
 export type Library = Pick<Sheet, "cast" | "locations" | "contacts">;
+export const BOOK_STORAGE_KEY = "pjr-sheets-v2";
 
 export function newDraft(
   title: string,
@@ -28,17 +29,22 @@ export function newDraft(
 
 export function load(): Book {
   try {
-    const book: Book = JSON.parse(
-      localStorage.getItem("pjr-sheets-v1") || "null",
+    const saved = localStorage.getItem(BOOK_STORAGE_KEY);
+    const book: { drafts: (Draft & { edit_key?: string })[] } = JSON.parse(
+      saved ?? localStorage.getItem("pjr-sheets-v1") ?? "null",
     );
     if (Array.isArray(book?.drafts)) {
-      // Older saved sheets each have their own edit key. Never join them by title alone.
-      for (const draft of book.drafts) {
-        if (draft.movie) continue;
-        draft.movie = draft.localId;
-        if (!draft.body.title.trim()) draft.body.title = "Untitled shoot";
-      }
-      return book;
+      return {
+        drafts: book.drafts.map(({ edit_key, ...draft }) => ({
+          ...draft,
+          movie: draft.movie || draft.localId,
+          body: draft.body.title.trim()
+            ? draft.body
+            : { ...draft.body, title: "Untitled shoot" },
+          // Older browsers without a key cached only the shareable fields.
+          legacyPublic: draft.legacyPublic || (!saved && !!draft.id && !edit_key) || undefined,
+        })),
+      };
     }
   } catch {
     /* Storage may be unavailable in private browsing. */
@@ -110,33 +116,102 @@ export function libraryFor(sheets: Library[]): Library {
   };
 }
 
-export type PublicDay = {
+export type SavedDay = {
   id: string;
   movie_id: string;
   body: Sheet;
   version: number;
 };
 
-export function directory(local: Draft[], saved: PublicDay[]): Draft[] {
-  // Match by server ID, preserving private local edits and pre-dashboard URLs.
+export function directory(local: Draft[], saved: SavedDay[]): Draft[] {
+  // Match by server ID, preserving local edits and older movie URLs.
   const byId = new Map(saved.map((row) => [row.id, row]));
   const aliases = new Map<string, string>();
-  const owned = local.map((d) => {
+  const cached = local.map((d) => {
     const movie_id = d.movie_id ?? (d.id && byId.get(d.id)?.movie_id);
     if (d.id) byId.delete(d.id);
     if (movie_id) aliases.set(movie_id, d.movie);
     return { ...d, movie_id };
   });
-  const visitors = Array.from(byId.values(), (row) => ({
+  const uncached = Array.from(byId.values(), (row) => ({
     ...row,
     movie: aliases.get(row.movie_id) ?? row.movie_id,
     localId: row.id,
     saved: JSON.stringify(row.body),
   }));
-  return [...visitors, ...owned];
+  return [...uncached, ...cached];
+}
+
+function completeLegacyBody(local: Sheet, server: Sheet): Sheet {
+  const cast = new Map(server.cast.map((person) => [person.id, person]));
+  const locations = new Map(server.locations.map((place) => [place.id, place]));
+  const schedule = new Map(server.schedule.map((entry) => [entry.id, entry]));
+  const contacts = new Set(local.contacts.map((contact) => contact.id));
+  return {
+    ...local,
+    rain_note: server.rain_note,
+    cast: local.cast.map((person) => {
+      const original = cast.get(person.id);
+      return original
+        ? { ...person, phone: original.phone, email: original.email }
+        : person;
+    }),
+    locations: local.locations.map((place) => {
+      const original = locations.get(place.id);
+      if (!original) return place;
+      return {
+        ...place,
+        parking: original.parking,
+        parking_url: original.parking_url,
+        contact_id: contacts.has(original.contact_id) ? original.contact_id : "",
+        emergency_id: contacts.has(original.emergency_id) ? original.emergency_id : "",
+      };
+    }),
+    schedule: local.schedule.map((entry) => {
+      const original = schedule.get(entry.id);
+      return original?.script && !original.share_script && entry.kind === "scene"
+        ? { ...entry, script: original.script, share_script: false }
+        : entry;
+    }),
+  };
+}
+
+export function refreshBook(
+  book: Book,
+  rows: SavedDay[],
+  cachedBeforeRequest: Set<string | undefined>,
+): Book {
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  let changed = false;
+  const drafts = book.drafts.flatMap((draft) => {
+    if (!draft.id) return [draft];
+    const row = byId.get(draft.id);
+    const dirty = draft.saved !== JSON.stringify(draft.body);
+    if (!row) {
+      if (dirty || !cachedBeforeRequest.has(draft.id)) return [draft];
+      changed = true;
+      return [];
+    }
+    const newer = row.version > (draft.version ?? 0);
+    const restore = draft.legacyPublic && row.version === draft.version;
+    if (dirty ? !restore : !newer && !restore) return [draft];
+    changed = true;
+    return [{
+      ...draft,
+      ...row,
+      body: dirty ? completeLegacyBody(draft.body, row.body) : row.body,
+      saved: JSON.stringify(row.body),
+      legacyPublic: undefined,
+      share: newer || dirty ? undefined : draft.share,
+    }];
+  });
+  return changed ? { drafts } : book;
 }
 
 export async function saveDraft(d: Draft, anchor?: Draft): Promise<Draft> {
+  if (d.legacyPublic) {
+    throw Error("This draft needs the complete server copy. Refresh, or use Reopen saved if the server has a newer version.");
+  }
   const saved = JSON.stringify(d.body);
   if (d.id && d.saved === saved) return d;
   const path = anchor ? "/sheets?from_sheet=" + anchor.id : "/sheets";
@@ -145,8 +220,7 @@ export async function saveDraft(d: Draft, anchor?: Draft): Promise<Draft> {
         "/sheets/" + d.id,
         "PUT",
         { version: d.version, body: d.body },
-        d.edit_key,
       )
-    : await api(path, "POST", d.body, anchor?.edit_key);
+    : await api(path, "POST", d.body);
   return { ...d, ...result, saved, share: undefined };
 }

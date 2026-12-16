@@ -153,8 +153,7 @@ export function Movies({
             />
           </label>
           <small>
-            Anyone can edit public sheet details. This browser keeps the key for
-            private fields and deletion.
+            Anyone with access to the workspace can edit or delete this movie’s sheets.
           </small>
           <button className="dark" disabled={creating}>
             {creating ? "Creating…" : "Create movie"} <ArrowRight />

@@ -32,9 +32,9 @@ Open http://localhost:5174. Vite proxies API requests to port 8000. Compose appl
 
 Choose **New movie** and enter a title and first shoot date. Use **New sheet** inside the movie to start another day. It defaults to the day after the latest shoot date. In Locations, Cast and Contacts, select entries from the movie or add new ones. Each day keeps its own call times, assignments, scripts and schedule. The library combines entries from the movie’s remaining sheets, including unsaved drafts on this device.
 
-Anyone can browse saved movies, add shoot days, edit public sheet details and create share links, including in a private browser. Location names are optional. The date button opens a list of shoot days with call times and locations. The public dashboard includes production contacts and scripts marked public. Cast phone numbers, emails and other scripts stay private. A share link freezes a particular version. The dashboard refreshes on navigation and browser focus. Unsynced edits stay local until saved.
+Anyone who opens this interview demo can create, edit, publish or delete any saved sheet from any browser. The workspace is intended for fictional data. Use the date button to switch shoot days. Published share links freeze a version and exclude cast phone numbers, emails and scripts that were kept in the editor. The dashboard refreshes on navigation and browser focus. Unsynced edits stay local until saved.
 
-Creating a movie saves its first day. Closing the editor with **Done**, **×** or **Escape** saves changes to Supabase. If a save fails, keep the browser draft and use **Save** to retry. Changing private fields and deleting a sheet require its edit key. Public edits preserve hidden fields by entry ID. Clearing site data loses those keys. Deleting the last sheet removes the movie from the dashboard.
+Creating a movie saves its first day. Closing the editor with **Done**, **×** or **Escape** saves changes to Supabase. If a save fails, use **Save** to retry from the browser draft. Use **Delete sheet** at the bottom of a shoot day. Deleting the last sheet removes the movie from the dashboard.
 
 Run the integration checks against the migrated Docker database with `TEST_DATABASE_URL=postgresql://postgres:local-dev-only@127.0.0.1:55432/postgres backend/.venv/bin/python -m unittest backend.test_movies`. They roll back their changes and mock the model call.
 
@@ -45,7 +45,7 @@ Copy `frontend/.env.example` to `frontend/.env.local`, set `VITE_GOOGLE_MAPS_API
 ## Storage and hosting
 
 - Autosave writes to `pjr.sheets` in the database selected by the backend’s `DATABASE_URL`. This workspace points to the Mumbai project in PaulyJR. The Docker-only command above points to the local `pjr-data` volume. Publishing writes a read-only snapshot to `pjr.shares`.
-- The editor keeps its secret and local drafts in this browser. Saving to the server checks the expected version. Reopening the server copy lets the editor resolve conflicting changes.
+- The editor keeps unsynced drafts in browser storage. Saving to the server checks the expected version. Reopening the server copy resolves conflicting changes.
 - Each publication inserts a new immutable snapshot. The recipient view contains designated production contacts and only the scripts explicitly approved for sharing. Anyone with the URL can open it. Deleting the draft invalidates its links.
 - For hosted Supabase, run the migrations in `supabase/migrations` with a migration role. Give a dedicated login membership in the created `pjr_api` role. Set the backend's `DATABASE_URL` to that login’s Postgres connection URI with TLS. Keep the `pjr` schema private.
 - For Render, install `backend/requirements.txt` and run `uvicorn backend.main:app --host 0.0.0.0 --port "$PORT"` from the repo root. Set `FRONTEND_ORIGIN` to the deployed frontend origin.
@@ -60,4 +60,4 @@ Implementation assistance: Codex wrote the Phase 1 implementation and exercised 
 
 Set `OPENAI_API_KEY` in the backend environment and restart FastAPI. The optional `OPENAI_MODEL` defaults to `gpt-4.1-mini`. The Vercel frontend uses `VITE_API_URL` for the FastAPI HTTPS origin. Keep the OpenAI key on the backend.
 
-The assistant stays at the bottom of the dashboard and sheet views. On the dashboard, choose a movie to search its saved days. **This sheet only** is the default on a sheet. Turn it off to search the open sheet and saved days from that movie. Public searches use only public fields. A valid movie editor key permits searches of private scripts. Each scope keeps its own in-memory conversation. On a shared URL the assistant reads only that published snapshot. Cast phone and email are excluded from lookup results. The open chat keeps the transcript in browser memory and sends up to eight recent exchanges for context. Reloading the page clears it.
+The assistant stays at the bottom of the dashboard and sheet views. On the dashboard, choose a movie to search its saved days. **This sheet only** is the default on a sheet. Turn it off to search the open sheet and saved days from that movie, including scripts stored in the editor. On a shared URL the assistant reads only that published snapshot. Cast phone and email are excluded from lookup results. Each scope keeps its own in-memory conversation and sends up to eight recent exchanges for context. Reloading the page clears it.

@@ -42,20 +42,19 @@ class Movies(unittest.IsolatedAsyncioTestCase):
             schedule=[],
         )
         self.first = main.create(self.sheet)
-        self.auth = "Bearer " + self.first["edit_key"]
-        self.second = main.create(self.sheet, self.first["id"], self.auth)
+        self.second = main.create(self.sheet, self.first["id"])
         self.other = main.create(self.sheet)
 
-    def test_library_and_permissions(self):
+    def test_creation_and_library_without_credentials(self):
+        self.assertEqual(set(self.first), {"id", "movie_id", "version"})
         self.assertEqual(self.first["movie_id"], self.second["movie_id"])
         self.assertNotEqual(self.first["movie_id"], self.other["movie_id"])
-        rows = main.library(self.first["id"], self.auth)
+        rows = main.library(self.first["id"])
         self.assertEqual({r["id"] for r in rows}, {self.first["id"], self.second["id"]})
         self.assertEqual(rows[0]["cast"][0]["character"], "Riya")
-        with self.assertRaises(HTTPException):
-            main.library(self.other["id"], self.auth)
-        with self.assertRaises(HTTPException):
-            main.create(self.sheet, self.other["id"], self.auth)
+        self.assertEqual(rows[0]["cast"][0]["phone"], "private")
+        other_rows = main.library(self.other["id"])
+        self.assertEqual([r["id"] for r in other_rows], [self.other["id"]])
 
     async def test_movie_and_share_scopes(self):
         data = self.sheet.model_dump(mode="json")
@@ -67,21 +66,19 @@ class Movies(unittest.IsolatedAsyncioTestCase):
             saved_id=self.first["id"],
             anchor_id=self.first["id"],
         )
-        with self.assertRaises(HTTPException):
-            await main.editor_ask(q, "Bearer wrong")
-        await main.editor_ask(q, self.auth)
+        await main.editor_ask(q)
         records = self.answer.await_args.args[1]
         self.assertEqual([r[0] for r in records], ["current", str(self.second["id"])])
         tools = SheetTools(records)
         self.assertIn("8:15 AM IST", tools.get_sheet_details()[0]["excerpt"])
         self.assertNotIn("private", str(tools.get_cast()))
-        link = main.publish(self.first["id"], main.Version(version=1), self.auth)
+        link = main.publish(self.first["id"], main.Version(version=1))
         await main.shared_ask(link["share_id"], Question(question="Who is due?"))
         records = self.answer.await_args.args[1]
         self.assertEqual(len(records), 1)
         self.assertNotIn("phone", records[0][2]["cast"][0])
 
-    async def test_public_directory_and_movie_search(self):
+    async def test_editor_directory_and_movie_search_without_credentials(self):
         data = self.sheet.model_dump(mode="json")
         data["schedule"] = [
             {
@@ -94,45 +91,42 @@ class Movies(unittest.IsolatedAsyncioTestCase):
             }
         ]
         change = main.Update(version=1, body=data)
-        main.update(self.first["id"], change, self.auth)
+        main.update(self.first["id"], change)
         rows = [r for r in main.movies() if r["movie_id"] == self.first["movie_id"]]
         self.assertEqual(len(rows), 2)
         self.assertEqual(set(rows[0]), {"id", "movie_id", "version", "body"})
-        self.assertNotIn("private", str(rows))
-        self.assertNotIn("Off the record", str(rows))
+        self.assertIn("private", str(rows))
+        self.assertIn("Off the record", str(rows))
         q = EditorQuestion(
             question="Show scenes",
             current=None,
             scope="movie",
             anchor_id=self.first["id"],
         )
-        await main.editor_ask(q, None)
+        await main.editor_ask(q)
         records = self.answer.await_args.args[1]
         self.assertEqual(len(records), 2)
-        self.assertNotIn("Off the record", str(records))
-        self.assertNotIn("private", str(records))
-        with self.assertRaises(HTTPException):
-            main.delete(self.first["id"], None)
+        self.assertIn("Off the record", str(records))
+        self.assertNotIn("private", str(SheetTools(records).get_cast()))
 
     async def test_movie_schedule_distinguishes_empty_missing_and_populated_days(self):
         normal = self.sheet.model_dump(mode="json")
         normal["schedule"] = [
             {"id": "meal", "kind": "meal", "time": "13:00", "description": "Lunch"}
         ]
-        main.update(self.first["id"], main.Update(version=1, body=normal), self.auth)
+        main.update(self.first["id"], main.Update(version=1, body=normal))
         empty = self.sheet.model_dump(mode="json")
         empty["shoot_date"] = "2026-12-16"
         empty["cast"] = []
         empty["locations"] = [{"id": "jetty"}]
-        auth = "Bearer " + self.second["edit_key"]
-        main.update(self.second["id"], main.Update(version=1, body=empty), auth)
+        main.update(self.second["id"], main.Update(version=1, body=empty))
         question = EditorQuestion(
             question="What is scheduled on 16 December?",
             current=None,
             scope="movie",
             anchor_id=self.first["id"],
         )
-        await main.editor_ask(question, self.auth)
+        await main.editor_ask(question)
         tools = SheetTools(self.answer.await_args.args[1], movie_scope=True)
 
         result = tools.get_schedule(shoot_date="2026-12-16")
@@ -157,14 +151,14 @@ class Movies(unittest.IsolatedAsyncioTestCase):
         data["cast"][0]["character"] = ""
         data["schedule"] = [{"id": "s", "kind": "scene", "time": "", "description": ""}]
         change = main.Update(version=1, body=data)
-        main.update(self.first["id"], change, self.auth)
-        saved = main.read(self.first["id"], self.auth)
+        main.update(self.first["id"], change)
+        saved = main.read(self.first["id"])
         self.assertEqual(saved["body"]["locations"][0]["name"], "")
         with self.assertRaises(HTTPException) as err:
-            main.publish(self.first["id"], main.Version(version=2), self.auth)
+            main.publish(self.first["id"], main.Version(version=2))
         self.assertEqual(err.exception.status_code, 422)
 
-    def test_guest_edit_and_share_with_unnamed_locations(self):
+    def test_open_edits_keep_versions_and_published_snapshots(self):
         sheet_id = self.first["id"]
         data = self.sheet.model_dump(mode="json")
         data["schedule"] = [
@@ -177,48 +171,45 @@ class Movies(unittest.IsolatedAsyncioTestCase):
                 "script": "Private dialogue",
             }
         ]
-        main.update(sheet_id, main.Update(version=1, body=data), self.auth)
-        public = main.read(sheet_id, None)["body"]
-        self.assertNotIn("private", str(public).lower())
-        public["locations"][0].update(name="", address="Kochi")
-        public["locations"].append({"id": "second", "name": "   "})
-        public["cast"][0].update(time="08:15", phone="replacement")
-        public["schedule"][0].update(share_script=True, description="New scene")
-        change = main.Update(version=2, body=public)
-        main.update(sheet_id, change, None)
+        main.update(sheet_id, main.Update(version=1, body=data))
+        body = main.read(sheet_id)["body"]
+        self.assertEqual(body["schedule"][0]["script"], "Private dialogue")
+        body["locations"][0].update(name="", address="Kochi")
+        body["locations"].append({"id": "second", "name": "   "})
+        body["cast"][0].update(time="08:15", phone="replacement")
+        body["schedule"][0].update(script="Updated editor dialogue", description="New scene")
+        change = main.Update(version=2, body=body)
+        main.update(sheet_id, change)
         with self.assertRaises(HTTPException) as stale:
-            main.update(sheet_id, change, None)
+            main.update(sheet_id, change)
         self.assertEqual(stale.exception.status_code, 409)
 
-        owner = main.read(sheet_id, self.auth)["body"]
-        self.assertEqual(owner["cast"][0]["phone"], "private")
-        self.assertEqual(owner["schedule"][0]["script"], "Private dialogue")
-        link = main.publish(sheet_id, main.Version(version=3), None)
+        editor = main.read(sheet_id)["body"]
+        self.assertEqual(editor["cast"][0]["phone"], "replacement")
+        self.assertEqual(editor["schedule"][0]["script"], "Updated editor dialogue")
+        link = main.publish(sheet_id, main.Version(version=3))
         snapshot = main.shared(link["share_id"])["body"]
         self.assertEqual(snapshot["locations"][0]["address"], "Kochi")
         self.assertEqual(snapshot["cast"][0]["time"], "08:15")
         self.assertEqual(snapshot["schedule"][0]["description"], "New scene")
-        self.assertNotIn("private", str(snapshot).lower())
-        snapshot["cast"] = []
-        with self.assertRaises(HTTPException) as protected:
-            main.update(sheet_id, main.Update(version=3, body=snapshot), None)
-        self.assertEqual(protected.exception.status_code, 403)
+        self.assertNotIn("phone", snapshot["cast"][0])
+        self.assertEqual(snapshot["schedule"][0]["script"], "")
+        editor["cast"] = []
+        main.update(sheet_id, main.Update(version=3, body=editor))
+        self.assertEqual(main.read(sheet_id)["body"]["cast"], [])
+        self.assertEqual(main.shared(link["share_id"])["body"], snapshot)
 
-    async def test_new_guest_day_cannot_unlock_sibling_data(self):
-        first = self.first["id"]
-        guest = main.create(self.sheet, first, None)
-        self.assertEqual(self.first["movie_id"], guest["movie_id"])
-        auth = "Bearer " + guest["edit_key"]
-        self.assertNotIn("private", str(main.library(first, None)))
-        self.assertNotIn("private", str(main.library(guest["id"], auth)))
-        q = EditorQuestion(
-            question="Who's in the cast?",
-            current=None,
-            scope="movie",
-            anchor_id=guest["id"],
-        )
-        await main.editor_ask(q, auth)
-        rows = self.answer.await_args.args[1]
-        siblings = [row for row in rows if row[0] != str(guest["id"])]
-        self.assertEqual(len(siblings), 2)
-        self.assertNotIn("private", str(siblings))
+    def test_delete_without_credentials_removes_sheet_and_snapshots(self):
+        first, second = self.first["id"], self.second["id"]
+        link = main.publish(first, main.Version(version=1))
+        main.delete(first)
+        main.delete(first)
+        with self.assertRaises(HTTPException) as missing:
+            main.read(first)
+        self.assertEqual(missing.exception.status_code, 404)
+        with self.assertRaises(HTTPException) as unpublished:
+            main.shared(link["share_id"])
+        self.assertEqual(unpublished.exception.status_code, 404)
+        self.assertEqual(main.read(second)["movie_id"], self.first["movie_id"])
+        main.delete(second)
+        self.assertFalse(any(row["movie_id"] == self.first["movie_id"] for row in main.movies()))

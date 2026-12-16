@@ -25,7 +25,7 @@ Read [finalized features](features.md), [architecture](architecture.md), and [da
 | Check | Evidence to collect |
 | --- | --- |
 | Vitest | Sort an evening scene, a cast call, a meal, and a next-day 01:00 scene. Verify local draft restoration. |
-| pytest | Exercise CRUD, stale saves, wrong edit keys, publication and deletion. Confirm an old share stays unchanged after a draft edit. Check that public responses and AI tool results exclude private fields. |
+| Backend integration | Exercise editor CRUD from a new browser, stale saves, publication and deletion. Confirm a share stays unchanged after a draft edit. Check that published snapshots and their assistant exclude editor-only fields. |
 | AI checks | Test lookup functions on deterministic fixtures, including duplicate names and a missing script. Run a small live smoke test against the fictional sheet to check tool selection and citations. |
 | Playwright | Create and publish once. Open the shared link in a fresh mobile browser context, read the timeline, and verify the WhatsApp/email composer URLs target the correct snapshot. |
 | Manual checks | Check A4 preview for Malayalam glyphs, page breaks, and hidden editor controls. Confirm weather failure does not block the sheet. Open the deployed deep link on a phone without signing in. |

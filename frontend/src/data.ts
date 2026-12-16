@@ -199,14 +199,12 @@ export async function api(
   path: string,
   method = "GET",
   body?: unknown,
-  key?: string,
 ) {
   const baseUrl = (import.meta.env.VITE_API_URL || "/api").replace(/\/+$/, "");
   const res = await fetch(baseUrl + path, {
     method,
     headers: {
       "Content-Type": "application/json",
-      ...(key ? { Authorization: "Bearer " + key } : {}),
     },
     body: body === undefined ? undefined : JSON.stringify(body),
   });

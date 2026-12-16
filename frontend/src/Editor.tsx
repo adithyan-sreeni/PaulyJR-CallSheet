@@ -78,12 +78,10 @@ export function Editor({
   saveRemoval,
   close,
   initial,
-  guest,
   anchor,
   siblings,
   savedId,
 }: {
-  guest: boolean;
   anchor?: Draft;
   siblings: Draft[];
   savedId?: string;
@@ -102,7 +100,7 @@ export function Editor({
   useEffect(() => {
     if (!anchor?.id) return;
     let live = true;
-    api("/sheets/" + anchor.id + "/library", "GET", undefined, anchor.edit_key)
+    api("/sheets/" + anchor.id + "/library")
       .then((rows: (Library & { id: string })[]) => {
         if (!live) return;
         const pending = local.filter((d) => d.saved !== JSON.stringify(d.body));
@@ -120,7 +118,7 @@ export function Editor({
     return () => {
       live = false;
     };
-  }, [anchor?.id, anchor?.edit_key, savedId, local]);
+  }, [anchor?.id, savedId, local]);
   function reuse<K extends keyof Library>(
     key: K,
     label: string,
@@ -329,30 +327,22 @@ export function Editor({
                         {input("Scene number", e.number, (v) =>
                           edit({ number: v }),
                         )}
-                        {(!guest || e.share_script) && (
-                          <Field
-                            name={
-                              guest ? "Public scene script" : "Scene script"
+                        <Field name="Scene script">
+                          <textarea
+                            value={e.script}
+                            onChange={(x) => edit({ script: x.target.value })}
+                          />
+                        </Field>
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={!!e.share_script}
+                            onChange={(x) =>
+                              edit({ share_script: x.target.checked })
                             }
-                          >
-                            <textarea
-                              value={e.script}
-                              onChange={(x) => edit({ script: x.target.value })}
-                            />
-                          </Field>
-                        )}
-                        {!guest && (
-                          <label>
-                            <input
-                              type="checkbox"
-                              checked={!!e.share_script}
-                              onChange={(x) =>
-                                edit({ share_script: x.target.checked })
-                              }
-                            />{" "}
-                            Make this script public
-                          </label>
-                        )}
+                          />{" "}
+                          Make this script public
+                        </label>
                         <fieldset>
                           <legend>Assigned cast</legend>
                           {!s.cast.length && (
@@ -387,10 +377,7 @@ export function Editor({
               );
             })}
             {add("Add schedule entry", () =>
-              upd("schedule", [
-                ...s.schedule,
-                { ...event(), share_script: guest },
-              ]),
+              upd("schedule", [...s.schedule, event()]),
             )}
           </>
         )}
@@ -435,21 +422,17 @@ export function Editor({
                   {day("Call date", a.day_offset, (v) =>
                     patch("cast", i, { day_offset: v }),
                   )}
-                  {!guest && (
-                    <>
-                      {input(
-                        "Phone · private",
-                        a.phone || "",
-                        (v) => patch("cast", i, { phone: v }),
-                        "tel",
-                      )}
-                      {input(
-                        "Email · private",
-                        a.email || "",
-                        (v) => patch("cast", i, { email: v }),
-                        "email",
-                      )}
-                    </>
+                  {input(
+                    "Phone · editor only",
+                    a.phone || "",
+                    (v) => patch("cast", i, { phone: v }),
+                    "tel",
+                  )}
+                  {input(
+                    "Email · editor only",
+                    a.email || "",
+                    (v) => patch("cast", i, { email: v }),
+                    "email",
                   )}
                 </div>
               </article>
@@ -584,9 +567,9 @@ export function Editor({
         <small>
           {removed ? (
             <span className="notice" role="status">Removed {removed.item}.</span>
-          ) : guest
-            ? "Closing saves your edits for everyone."
-            : "Closing saves changes. Production contacts are public."}
+          ) : (
+            "Closing saves your edits for everyone."
+          )}
         </small>
         <button className="dark" onClick={close}>
           Done

@@ -32,7 +32,7 @@ export function Assistant({
   preview?: boolean;
   sheet: Sheet;
   savedId?: string;
-  anchor?: { id?: string; edit_key?: string };
+  anchor?: { id?: string };
   share?: string;
 }) {
   const [current, setCurrent] = useState(!dashboard);
@@ -91,7 +91,6 @@ export function Assistant({
                       ),
                     },
             },
-            current ? undefined : anchor?.edit_key,
           );
       setTurns((turns) => [
         ...turns,

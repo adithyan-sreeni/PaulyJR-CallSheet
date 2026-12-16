@@ -8,7 +8,7 @@ Each sheet belongs to one movie and represents one shoot day. Store its nested r
 | --- | --- | --- | --- |
 | sheets | id | uuid primary key, randomly generated | Draft identifier |
 | sheets | movie_id | uuid, required, randomly generated on the first save | Groups days independently of film titles |
-| sheets | edit_key_hash | bytea, required | SHA-256 digest of a random 32-byte editor secret |
+| sheets | edit_key_hash | bytea, required | Legacy column populated on insert for schema compatibility |
 | sheets | version | integer, required, starts at 1, positive | Guard against a stale save from another tab |
 | sheets | body | jsonb, required, must be an object | Validated shoot day |
 | sheets | updated_at | timestamptz, required, initially now() | Set on every successful update |
@@ -20,11 +20,11 @@ Each sheet belongs to one movie and represents one shoot day. Store its nested r
 
 Index sheets(movie_id, updated_at desc) for movie libraries and assistant lookups. Derive the movie library from its sheets and deduplicate by item ID. A reused item is copied into the new day so earlier sheets remain intact. Index shares.sheet_id for cascading deletion. Both primary keys already support lookups. Use a private schema with a least-privilege server connection. Grant the API database role the necessary sheet CRUD and snapshot insert/read permissions. Keep these tables inaccessible to anonymous browser database clients.
 
-Lock the sheet and check its expected version before saving. Validate any supplied key. Without a key, merge public edits by entry ID and preserve private fields. Increment the version atomically. A stale edit returns 409 and preserves the browser draft. Publish by inserting a snapshot of the exact expected version in one transaction. Share rows have no update endpoint.
+Lock the sheet and check its expected version before saving the complete document. Increment the version atomically. A stale edit returns 409 and preserves the browser draft. Publish by inserting a snapshot of the exact expected version in one transaction. Share rows have no update endpoint.
 
 ## Shoot-day document
 
-Autosave accepts incomplete dates, times, names and scene details while checking record IDs, references, types and size limits. The public dashboard uses the same field allowlist as a share link. Publication additionally requires the completed fields below.
+Autosave accepts incomplete dates, times, names and scene details while checking record IDs, references, types and size limits. The interview workspace reads the complete document. Publication applies a field allowlist and requires the completed fields below.
 
 | Field | Shape and rules |
 | --- | --- |
