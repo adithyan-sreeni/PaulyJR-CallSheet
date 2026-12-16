@@ -16,7 +16,7 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field, ValidationError
 from starlette.concurrency import run_in_threadpool
 
-from .assistant import EditorQuestion, Question, answer, require_key
+from .assistant import EditorQuestion, Question, answer, parse_scenes, require_key
 from .models import DraftSheet, Sheet
 
 # Load backend/.env regardless of the launch directory. Hosting variables take precedence.
@@ -40,7 +40,7 @@ limit_lock = Lock()
 async def limits(request: Request, next_handler):
     if request.method in {"PUT", "POST"}:
         ip = request.client.host if request.client else "unknown"
-        asking = request.url.path.rstrip("/").endswith("/ask")
+        asking = request.url.path.rstrip("/").endswith(("/ask", "/parse-scenes"))
         bucket = (ip, asking)
         now = monotonic()
         with limit_lock:
@@ -202,6 +202,9 @@ def shared(share_id: UUID):
         if not row:
             raise HTTPException(404, "This shared sheet is unavailable.")
         return row
+
+
+app.add_api_route("/parse-scenes", parse_scenes, methods=["POST"])
 
 
 @app.post("/ask")

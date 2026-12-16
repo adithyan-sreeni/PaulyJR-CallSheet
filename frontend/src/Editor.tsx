@@ -64,6 +64,105 @@ function choose(
     </Field>
   );
 }
+type Scene = Pick<Entry, "number" | "description" | "time" | "day_offset">;
+
+function SceneImport({
+  schedule,
+  apply,
+}: {
+  schedule: Entry[];
+  apply: (rows: Entry[]) => void;
+}) {
+  const [text, setText] = useState("");
+  const [scenes, setScenes] = useState<Scene[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function preview() {
+    setBusy(true);
+    setError("");
+    try {
+      const result = await api("/parse-scenes", "POST", { text });
+      setScenes(result.scenes);
+    } catch (e) {
+      setError(
+        e instanceof Error ? e.message : "Could not read the scene list.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const tooLong = text.length > 12000;
+  const overLimit = schedule.length + scenes.length > 400;
+  return (
+    <details className="mb-4">
+      <summary className="cursor-pointer font-semibold">
+        Paste scene list with AI
+      </summary>
+      <div className="grid gap-3 mt-3">
+        <Field name="Only the pasted text is sent to OpenAI">
+          <textarea
+            rows={4}
+            placeholder={
+              "07:00 Scene 12A – Ravi waits at the jetty\n09:15 Scene 12B – Meera arrives"
+            }
+            value={text}
+            readOnly={busy}
+            onChange={(e) => {
+              setText(e.target.value);
+              setScenes([]);
+              setError("");
+            }}
+          />
+        </Field>
+        {tooLong && (
+          <p role="alert">Paste up to 12,000 characters at a time.</p>
+        )}
+        {error && <p role="alert">{error}</p>}
+        {scenes.length ? (
+          <>
+            <ul className="text-sm wrap-anywhere">
+              {scenes.map((scene, i) => (
+                <li key={i}>
+                  {scene.time || "Time pending"}
+                  {scene.day_offset ? " (+1 day)" : ""}
+                  {" · "}Scene {scene.number || "—"} ·{" "}
+                  {scene.description || "Description pending"}
+                </li>
+              ))}
+            </ul>
+            {overLimit ? (
+              <p role="alert">
+                A schedule can have up to 400 entries. Paste fewer scenes.
+              </p>
+            ) : (
+              <button
+                className="dark"
+                onClick={() => {
+                  apply([
+                    ...schedule,
+                    ...scenes.map((scene) => ({ ...event(), ...scene })),
+                  ]);
+                  setScenes([]);
+                  setText("");
+                }}
+              >
+                Append {scenes.length}{" "}
+                {scenes.length === 1 ? "scene" : "scenes"}
+              </button>
+            )}
+          </>
+        ) : (
+          <button disabled={busy || tooLong || !text.trim()} onClick={preview}>
+            {busy ? "Reading scenes…" : "Preview scenes"}
+          </button>
+        )}
+      </div>
+    </details>
+  );
+}
+
 export const tabs = [
   "Locations",
   "Cast",
@@ -257,6 +356,7 @@ export function Editor({
         )}
         {tab === "Schedule" && (
           <>
+            <SceneImport schedule={s.schedule} apply={(rows) => upd("schedule", rows)} />
             {s.schedule.map((e, i) => {
               const edit = (o: Partial<Entry>) => patch("schedule", i, o);
               return (
