@@ -162,6 +162,10 @@ def movies():
         ).fetchall()
     return [{**row, "body": public_body(row["body"])} for row in rows]
 
+@app.get("/health")
+def health_check():
+    return {"stataus":"OK"}
+
 
 @app.post("/sheets", status_code=201)
 def create(
