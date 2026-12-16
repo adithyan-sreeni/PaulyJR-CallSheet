@@ -56,7 +56,10 @@ function Header() {
     <header className="mast">
       <div>
         <img src={logo} alt="Pauly Jr. Pictures logo" />
-        <b>Pauly Jr. Pictures</b>
+  <a href="/" className="!no-underline !text-white">
+    <b>Pauly Jr. Pictures</b>
+  </a>
+
         <i />
         <span>Production desk</span>
       </div>
