@@ -35,7 +35,6 @@ import { Assistant } from "./Assistant";
 import { scheduleFilters, SheetView, type ScheduleFilter } from "./SheetView";
 import { Movies } from "./Movies";
 import { DayPicker } from "./DayPicker";
-import { ConfirmRemoval } from "./ConfirmRemoval";
 import {
   BOOK_STORAGE_KEY,
   defaultDay,
@@ -294,7 +293,6 @@ function MovieWorkspace({
   const [editor, setEditor] = useState<{ day: string; tab: Tab }>();
   const [busy, working] = useState(false),
     [msg, status] = useState("");
-  const [confirmDelete, setConfirmDelete] = useState<string>();
   const activeLocalId = activeDay?.localId;
   const tab = !preview && editor?.day === activeLocalId ? editor?.tab : undefined;
 
@@ -316,7 +314,6 @@ function MovieWorkspace({
 
   useEffect(() => {
     setEditor((open) => (!preview && open?.day === activeLocalId ? open : undefined));
-    setConfirmDelete((open) => (!preview && open === activeLocalId ? open : undefined));
     status("");
   }, [activeLocalId, preview]);
 
@@ -632,7 +629,7 @@ function MovieWorkspace({
               )}
               <button
                 disabled={busy}
-                onClick={() => setConfirmDelete(d.localId)}
+                onClick={() => void run(remove)}
               >
                 <Trash2 />
                 Delete sheet
@@ -648,18 +645,6 @@ function MovieWorkspace({
           anchor={anchor}
         />
       </main>
-      {!preview && confirmDelete === d.localId && (
-        <ConfirmRemoval
-          title="Delete sheet"
-          detail={
-            days.length === 1
-              ? "This also removes the movie and its published links."
-              : "This also removes this sheet’s published links."
-          }
-          confirm={remove}
-          close={() => setConfirmDelete(undefined)}
-        />
-      )}
       {tab && (
         <div className="overlay">
           <Editor
