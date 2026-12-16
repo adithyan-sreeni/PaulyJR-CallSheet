@@ -15,10 +15,11 @@ class SceneImport(unittest.TestCase):
         self.run_model = self.enterContext(patch("backend.assistant.Runner.run"))
 
     def test_preview_accepts_incomplete_scenes_without_writing(self):
-        source = "12A Jetty\n00:30 next day - Ferry leaves"
+        source = "12A Jetty\n13:00 Lunch\n00:30 next day - Ferry leaves"
         scenes = [
-            dict(number="12A", description="Jetty", time="", day_offset=0),
-            dict(number="", description="Ferry leaves", time="00:30", day_offset=1),
+            dict(kind="scene", number="12A", description="Jetty", time="", day_offset=0),
+            dict(kind="meal", number="", description="Lunch", time="13:00", day_offset=0),
+            dict(kind="scene", number="", description="Ferry leaves", time="00:30", day_offset=1),
         ]
         self.run_model.return_value.final_output = ParsedScenes(scenes=scenes)
         with patch("backend.main.connect") as connect:
@@ -27,7 +28,7 @@ class SceneImport(unittest.TestCase):
         self.assertEqual(response.json(), {"scenes": scenes})
         self.assertEqual(self.run_model.await_args.args[1], source)
         for row in scenes:
-            DraftEvent(id="new", kind="scene", **row)
+            DraftEvent(id="new", **row)
 
     def test_invalid_input_and_failed_extraction(self):
         for text in ("  ", "a" * 12001):

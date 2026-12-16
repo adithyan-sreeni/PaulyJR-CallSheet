@@ -293,7 +293,7 @@ function MovieWorkspace({
   const dayId = activeDay?.id ?? activeDay?.localId;
   const date = activeDay?.body.shoot_date;
   const reason = fallback?.reason;
-  const [editor, setEditor] = useState<{ day: string; tab: Tab }>();
+  const [editor, setEditor] = useState<{ day: string; tab: Tab; sceneList?: string }>();
   const newSheetDialog = useRef<HTMLDialogElement>(null);
   const [busy, working] = useState(false),
     [msg, status] = useState("");
@@ -343,12 +343,12 @@ function MovieWorkspace({
         : [...b.drafts, { ...d, ...changes }],
     }));
   }
-  function edit(section: Tab) {
+  function edit(section: Tab, sceneList?: string) {
     if (d.legacyPublic) {
       status("This draft needs the complete server copy. Refresh, or use Reopen saved if the server has a newer version.");
       return;
     }
-    setEditor({ day: d.localId, tab: section });
+    setEditor({ day: d.localId, tab: section, sceneList });
   }
   function selectDay(day: Draft, replace = false) {
     params.set("day", day.id ?? day.localId);
@@ -631,6 +631,7 @@ function MovieWorkspace({
         <Assistant
           key={"assistant-" + d.localId + (preview ? "-preview" : "")}
           preview={preview}
+          importSchedule={preview || busy || d.legacyPublic ? undefined : (text) => edit("Schedule", text)}
           sheet={s}
           savedId={d.id}
           anchor={anchor}
@@ -675,6 +676,7 @@ function MovieWorkspace({
           <Editor
             s={s}
             initial={tab}
+            sceneList={editor?.sceneList}
             anchor={anchor}
             siblings={days.filter((x) => x !== d)}
             savedId={d.id}

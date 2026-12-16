@@ -64,21 +64,27 @@ function choose(
     </Field>
   );
 }
-type Scene = Pick<Entry, "number" | "description" | "time" | "day_offset">;
+type Scene = Pick<Entry, "kind" | "number" | "description" | "time" | "day_offset">;
 
 function SceneImport({
+  initialText,
   schedule,
   apply,
 }: {
+  initialText?: string;
   schedule: Entry[];
   apply: (rows: Entry[]) => void;
 }) {
-  const [text, setText] = useState("");
+  const [text, setText] = useState(initialText ?? "");
   const [scenes, setScenes] = useState<Scene[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
-  async function preview() {
+  useEffect(() => {
+    if (initialText && initialText.length <= 12000) void preview(initialText);
+  }, [initialText]);
+
+  async function preview(text: string) {
     setBusy(true);
     setError("");
     try {
@@ -96,7 +102,7 @@ function SceneImport({
   const tooLong = text.length > 12000;
   const overLimit = schedule.length + scenes.length > 400;
   return (
-    <details className="mb-4">
+    <details className="mb-4" open={!!initialText}>
       <summary className="cursor-pointer font-semibold">
         Paste scene list with AI
       </summary>
@@ -127,7 +133,9 @@ function SceneImport({
                 <li key={i}>
                   {scene.time || "Time pending"}
                   {scene.day_offset ? " (+1 day)" : ""}
-                  {" · "}Scene {scene.number || "—"} ·{" "}
+                  {" · "}
+                  {scene.kind === "scene" ? "Scene " + (scene.number || "—") : scene.kind}
+                  {" · "}
                   {scene.description || "Description pending"}
                 </li>
               ))}
@@ -149,12 +157,12 @@ function SceneImport({
                 }}
               >
                 Append {scenes.length}{" "}
-                {scenes.length === 1 ? "scene" : "scenes"}
+                {scenes.length === 1 ? "entry" : "entries"}
               </button>
             )}
           </>
         ) : (
-          <button disabled={busy || tooLong || !text.trim()} onClick={preview}>
+          <button disabled={busy || tooLong || !text.trim()} onClick={() => preview(text)}>
             {busy ? "Reading scenes…" : "Preview scenes"}
           </button>
         )}
@@ -177,6 +185,7 @@ export function Editor({
   saveRemoval,
   close,
   initial,
+  sceneList,
   anchor,
   siblings,
   savedId,
@@ -189,6 +198,7 @@ export function Editor({
   saveRemoval: (v: Sheet) => Promise<void>;
   close: () => void;
   initial: Tab;
+  sceneList?: string;
 }) {
   // Sibling sheets are fixed while this modal is open. Build the library once per opening.
   const [local] = useState(() => siblings.slice().reverse());
@@ -251,6 +261,7 @@ export function Editor({
     dialog.current?.showModal();
   }, []);
   const [tab, select] = useState<Tab>(initial);
+  const [importText, setImportText] = useState(sceneList);
   const [removal, askRemoval] = useState<{
     item: string;
     body: Sheet;
@@ -331,7 +342,10 @@ export function Editor({
       </header>
       <nav>
         {tabs.map((t) => (
-          <button key={t} aria-pressed={t === tab} onClick={() => select(t)}>
+          <button key={t} aria-pressed={t === tab} onClick={() => {
+            if (t !== tab) setImportText(undefined);
+            select(t);
+          }}>
             {t}
           </button>
         ))}
@@ -356,7 +370,11 @@ export function Editor({
         )}
         {tab === "Schedule" && (
           <>
-            <SceneImport schedule={s.schedule} apply={(rows) => upd("schedule", rows)} />
+            <SceneImport
+              initialText={importText}
+              schedule={s.schedule}
+              apply={(rows) => upd("schedule", rows)}
+            />
             {s.schedule.map((e, i) => {
               const edit = (o: Partial<Entry>) => patch("schedule", i, o);
               return (

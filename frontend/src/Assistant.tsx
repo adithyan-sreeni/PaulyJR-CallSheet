@@ -27,7 +27,9 @@ export function Assistant({
   share,
   dashboard,
   preview,
+  importSchedule,
 }: {
+  importSchedule?: (text: string) => void;
   dashboard?: ReactNode;
   preview?: boolean;
   sheet: Sheet;
@@ -49,9 +51,27 @@ export function Assistant({
     if (log) log.scrollTop = log.scrollHeight;
   }, [turns, current, open]);
 
+  const importing =
+    current && importSchedule &&
+    /\b(scene\s*#?\s*\d|lunch|break|wrap|\d{1,2}:\d{2})/i.test(question) &&
+    /(?:^\s*|[.!?]\s*|\bplease\s+|\byou\s+)(?:add|append|import|insert|schedule)\b|\badd (?:this|these|to)\b/i.test(question);
+  const action = busy ? "Looking up…" : importing ? "Preview" : "Ask";
+
   async function ask(event: FormEvent) {
     event.preventDefault();
     if (busy || !question.trim()) return;
+    if (importing) {
+      importSchedule(question.trim());
+      setQuestion("");
+      setOpen(false);
+      setError("");
+      return;
+    }
+    if (question.trim().length > 600) {
+      setOpen(true);
+      setError("Limit questions to 600 characters or use Paste scene list with AI in Schedule.");
+      return;
+    }
     setBusy(true);
     setOpen(true);
     setError("");
@@ -184,7 +204,7 @@ export function Assistant({
             <input
               aria-label="Question about the shoot"
               value={question}
-              maxLength={600}
+              maxLength={current && importSchedule ? undefined : 600}
               readOnly={busy}
               onChange={(e) => setQuestion(e.target.value)}
               onFocus={() => setOpen(true)}
@@ -199,9 +219,9 @@ export function Assistant({
             <button
               className="dark"
               disabled={busy || !question.trim()}
-              aria-label={busy ? "Looking up…" : "Ask"}
+              aria-label={action}
             >
-              <span>{busy ? "Looking up…" : "Ask"}</span>
+              <span>{action}</span>
               <Send />
             </button>
           </form>
