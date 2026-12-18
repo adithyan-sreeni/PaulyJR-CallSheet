@@ -61,8 +61,11 @@ class Cast(Timed):
     email: Text = ""
 
 
+EventKind = Literal["scene", "break", "meal", "move", "wrap", "makeup", "rehearsal"]
+
+
 class Event(Timed):
-    kind: Literal["scene", "break", "meal", "move", "wrap"]
+    kind: EventKind
     description: Name
     location_id: str = ""
     number: Text = ""

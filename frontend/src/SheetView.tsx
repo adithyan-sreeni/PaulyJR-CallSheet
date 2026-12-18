@@ -185,7 +185,7 @@ export function SheetView({
     })),
   ].sort(
     (a, b) =>
-      a.day - b.day || a.time.localeCompare(b.time) || a.id.localeCompare(b.id),
+      Number(!a.time) - Number(!b.time) || a.day - b.day || a.time.localeCompare(b.time) || a.id.localeCompare(b.id),
   );
   function visibleInFilter(row: (typeof rows)[number]) {
     return filter === "all" || row.kind === (filter === "scenes" ? "scene" : "cast");

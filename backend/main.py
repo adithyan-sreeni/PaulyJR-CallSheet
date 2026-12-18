@@ -16,7 +16,8 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field, ValidationError
 from starlette.concurrency import run_in_threadpool
 
-from .assistant import EditorQuestion, Question, answer, parse_scenes, require_key
+from .assistant import EditorQuestion, Question, answer, require_key
+from .scene_import import parse_scenes
 from .models import DraftSheet, Sheet
 
 # Load backend/.env regardless of the launch directory. Hosting variables take precedence.

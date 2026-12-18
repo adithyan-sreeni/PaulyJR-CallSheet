@@ -1,5 +1,10 @@
-import { useState, useRef, useEffect, type ReactNode } from "react";
-import { useForm } from "react-hook-form";
+import { useMemo, useState, useRef, useEffect, type ReactNode } from "react";
+import {
+  planImport,
+  undoImport,
+  type ImportChange,
+  type Parsed,
+} from "./sceneImport";
 import { libraryFor, type Draft, type Library } from "./movieBook";
 import { LocationPicker } from "./LocationPicker";
 import { ConfirmRemoval } from "./ConfirmRemoval";
@@ -64,32 +69,47 @@ function choose(
     </Field>
   );
 }
-type Scene = Pick<Entry, "kind" | "number" | "description" | "time" | "day_offset">;
-
 function SceneImport({
   initialText,
-  schedule,
+  sheet,
   apply,
 }: {
   initialText?: string;
-  schedule: Entry[];
-  apply: (rows: Entry[]) => void;
+  sheet: Sheet;
+  apply: (sheet: Sheet) => void;
 }) {
   const [text, setText] = useState(initialText ?? "");
-  const [scenes, setScenes] = useState<Scene[]>([]);
+  const [parsed, setParsed] = useState<Parsed>();
+  const [removed, setRemoved] = useState(new Set<string>());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-
+  const plan = useMemo(
+    () => parsed && planImport(sheet, parsed, removed),
+    [sheet, parsed, removed],
+  );
+  const tooLong = text.length > 12000;
   useEffect(() => {
     if (initialText && initialText.length <= 12000) void preview(initialText);
   }, [initialText]);
-
-  async function preview(text: string) {
+  function reset(value: string) {
+    setText(value);
+    setParsed(undefined);
+    setRemoved(new Set());
+    setError("");
+  }
+  async function preview(value: string) {
     setBusy(true);
     setError("");
     try {
-      const result = await api("/parse-scenes", "POST", { text });
-      setScenes(result.scenes);
+      const data = await api("/parse-scenes", "POST", { text: value });
+      if (
+        !data ||
+        !["scenes", "cast", "contacts", "warnings"].every((k) =>
+          Array.isArray(data[k]),
+        )
+      )
+        throw Error("Invalid import response. Please retry.");
+      setParsed(data);
     } catch (e) {
       setError(
         e instanceof Error ? e.message : "Could not read the scene list.",
@@ -98,9 +118,17 @@ function SceneImport({
       setBusy(false);
     }
   }
-
-  const tooLong = text.length > 12000;
-  const overLimit = schedule.length + scenes.length > 400;
+  function remove(token: string, label: string) {
+    return (
+      <button
+        className="icon-btn"
+        aria-label={"Remove from preview: " + label}
+        onClick={() => setRemoved(new Set(removed).add(token))}
+      >
+        <X />
+      </button>
+    );
+  }
   return (
     <details className="mb-4" open={!!initialText}>
       <summary className="cursor-pointer font-semibold">
@@ -115,55 +143,101 @@ function SceneImport({
             }
             value={text}
             readOnly={busy}
-            onChange={(e) => {
-              setText(e.target.value);
-              setScenes([]);
-              setError("");
-            }}
+            onChange={(e) => reset(e.target.value)}
           />
         </Field>
         {tooLong && (
           <p role="alert">Paste up to 12,000 characters at a time.</p>
         )}
         {error && <p role="alert">{error}</p>}
-        {scenes.length ? (
+        {plan ? (
           <>
-            <ul className="text-sm wrap-anywhere">
-              {scenes.map((scene, i) => (
-                <li key={i}>
-                  {scene.time || "Time pending"}
-                  {scene.day_offset ? " (+1 day)" : ""}
-                  {" · "}
-                  {scene.kind === "scene" ? "Scene " + (scene.number || "—") : scene.kind}
-                  {" · "}
-                  {scene.description || "Description pending"}
-                </li>
-              ))}
-            </ul>
-            {overLimit ? (
-              <p role="alert">
-                A schedule can have up to 400 entries. Paste fewer scenes.
+            {["General call", "Locations", "Cast", "Contacts"].map((group) => {
+              const items = plan.details.filter((d) => d.group === group);
+              return (
+                items.length > 0 && (
+                  <div key={group} className="text-sm wrap-anywhere">
+                    <b>{group}</b>
+                    {items.map(({ token, label }) => (
+                      <div
+                        key={token}
+                        className="flex items-center justify-between gap-2"
+                      >
+                        {label}
+                        {remove(token, label)}
+                      </div>
+                    ))}
+                  </div>
+                )
+              );
+            })}
+            {plan.entries.length > 0 && (
+              <div className="text-sm wrap-anywhere">
+                <b>Schedule</b>
+                {plan.entries.map(({ entry: e, index }) => {
+                  const label =
+                    e.kind === "scene"
+                      ? "Scene " + (e.number || "number pending")
+                      : e.kind;
+                  const cast = plan.next.cast
+                    .filter((a) => e.cast_ids.includes(a.id))
+                    .map((a) => a.name);
+                  const location = plan.next.locations.find(
+                    (p) => p.id === e.location_id,
+                  );
+                  return (
+                    <div
+                      key={index}
+                      className="flex items-center justify-between gap-2"
+                    >
+                      <span>
+                        {e.time || "Time pending (added last)"}
+                        {e.day_offset ? " (+1 day)" : ""} · {label} ·{" "}
+                        {e.description || "Description pending"}
+                        <br />
+                        {location?.name || "No location given (uses primary)"}
+                        {e.kind === "scene" &&
+                          " · " + (cast.join(", ") || "Cast pending")}
+                      </span>
+                      {remove("row" + index, label)}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+            {plan.warnings.map((w, i) => (
+              <p key={i} className="text-sm wrap-anywhere" role="status">
+                Not imported: {w}
               </p>
-            ) : (
+            ))}
+            {plan.full && (
+              <p role="alert">
+                Sheet limit exceeded. Reduce to 400 entries, 40 locations, 200
+                cast and 200 contacts.
+              </p>
+            )}
+            {JSON.stringify(plan.next) !== JSON.stringify(sheet) && (
               <button
                 className="dark"
+                disabled={plan.full}
                 onClick={() => {
-                  apply([
-                    ...schedule,
-                    ...scenes.map((scene) => ({ ...event(), ...scene })),
-                  ]);
-                  setScenes([]);
-                  setText("");
+                  apply(plan.next);
+                  reset("");
                 }}
               >
-                Append {scenes.length}{" "}
-                {scenes.length === 1 ? "entry" : "entries"}
+                {plan.entries.length
+                  ? `Append ${plan.entries.length} ${plan.entries.length === 1 ? "entry" : "entries"}`
+                  : "Apply sheet details"}
               </button>
             )}
+            <button onClick={() => reset("")}>Cancel</button>
           </>
         ) : (
-          <button disabled={busy || tooLong || !text.trim()} onClick={() => preview(text)}>
-            {busy ? "Reading scenes…" : "Preview scenes"}
+          <button
+            disabled={busy || tooLong || !text.trim()}
+            onClick={() => preview(text)}
+          >
+            {busy ? "Reading scenes…" : error ? "Retry" : "Preview scenes"}
           </button>
         )}
       </div>
@@ -273,12 +347,7 @@ export function Editor({
     const timer = setTimeout(() => setRemoved(undefined), 6000);
     return () => clearTimeout(timer);
   }, [removed]);
-  const { register } = useForm({
-    defaultValues: {
-      shoot_date: s.shoot_date,
-      general_call: s.general_call,
-    },
-  });
+  const [imports, setImports] = useState<ImportChange[]>([]);
   const upd = <K extends keyof Sheet>(k: K, v: Sheet[K]) =>
     set({ ...s, [k]: v });
   function patch<K extends "cast" | "locations" | "contacts" | "schedule">(
@@ -362,7 +431,8 @@ export function Editor({
               <Field key={k} name={["Shoot date", "General call"][i]}>
                 <input
                   type={["date", "time"][i]}
-                  {...register(k, { onChange: (e) => upd(k, e.target.value) })}
+                  value={s[k]}
+                  onChange={(e) => upd(k, e.target.value)}
                 />
               </Field>
             ))}
@@ -372,8 +442,11 @@ export function Editor({
           <>
             <SceneImport
               initialText={importText}
-              schedule={s.schedule}
-              apply={(rows) => upd("schedule", rows)}
+              sheet={s}
+              apply={(after) => {
+                setImports([...imports, { before: s, after }]);
+                set(after);
+              }}
             />
             {s.schedule.map((e, i) => {
               const edit = (o: Partial<Entry>) => patch("schedule", i, o);
@@ -390,10 +463,15 @@ export function Editor({
                     {choose(
                       "Entry type",
                       e.kind,
-                      ["scene", "meal", "break", "move", "wrap"].map((k) => [
-                        k,
-                        k,
-                      ]),
+                      [
+                        "scene",
+                        "meal",
+                        "break",
+                        "move",
+                        "wrap",
+                        "makeup",
+                        "rehearsal",
+                      ].map((k) => [k, k]),
                       (v) =>
                         edit({
                           kind: v,
@@ -689,6 +767,16 @@ export function Editor({
             "Closing saves your edits for everyone."
           )}
         </small>
+        {imports.length > 0 && (
+          <button
+            onClick={() => {
+              set(undoImport(s, imports[imports.length - 1]));
+              setImports(imports.slice(0, -1));
+            }}
+          >
+            Undo import
+          </button>
+        )}
         <button className="dark" onClick={close}>
           Done
         </button>
